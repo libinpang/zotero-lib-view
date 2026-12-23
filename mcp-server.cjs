@@ -17419,11 +17419,11 @@ var import_node_process = __toESM(require("node:process"));
 var manifest_default = {
   id: "zotero-lib-view",
   name: "Zotero Lib View",
-  version: "1.2.17",
+  version: "1.2.18",
   minAppVersion: "1.13.0",
   description: "View and manage your Zotero library from a vault.",
-  author: "Lebenswille",
-  authorUrl: "",
+  author: "libinpang",
+  authorUrl: "https://github.com/libinpang",
   isDesktopOnly: false
 };
 

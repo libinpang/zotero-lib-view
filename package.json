@@ -18,7 +18,7 @@
     "release:prepare": "node scripts/bump-version.cjs"
   },
   "keywords": [],
-  "author": "",
+  "author": "libinpang",
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^22.0.0",
