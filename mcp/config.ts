@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isRecord } from "../bib-data";
-import { DEFAULT_ZOTERO_LOCAL_API_URL } from "../constants";
-import type { ZoteroDataSource } from "../types";
+import { isRecord } from "../src/bib-data";
+import { DEFAULT_ZOTERO_LOCAL_API_URL } from "../src/constants";
+import type { ZoteroDataSource } from "../src/types";
 
 export interface McpRuntimeConfig {
 	dataSource: ZoteroDataSource;

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Generated from src/mcp/cli.ts. See the repository for source. */
+/* Generated from mcp/cli.ts. See the repository for source. */
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -17410,7 +17410,7 @@ var require_turndown_cjs = __commonJS({
   }
 });
 
-// src/mcp/cli.ts
+// mcp/cli.ts
 var fs3 = __toESM(require("node:fs"));
 var path3 = __toESM(require("node:path"));
 var import_node_process = __toESM(require("node:process"));
@@ -17419,7 +17419,7 @@ var import_node_process = __toESM(require("node:process"));
 var manifest_default = {
   id: "zotero-lib-view",
   name: "Zotero Lib View",
-  version: "1.2.18",
+  version: "1.2.19",
   minAppVersion: "1.13.0",
   description: "View and manage your Zotero library from a vault.",
   author: "libinpang",
@@ -17529,7 +17529,7 @@ function parseBibData(json) {
   return { items, collections, config: isRecord(value.config) ? value.config : void 0, version: text(value.version) };
 }
 
-// src/mcp/config.ts
+// mcp/config.ts
 var fs = __toESM(require("node:fs"));
 var path = __toESM(require("node:path"));
 
@@ -17631,7 +17631,7 @@ var DEFAULT_SETTINGS = {
   missingfieldreplacement: "NA"
 };
 
-// src/mcp/config.ts
+// mcp/config.ts
 var DEFAULT_BIB_PATH = "My Library.json";
 var DEFAULT_EXPORT_PATH = "";
 var DEFAULT_EXPORT_TITLE = "@{{citeKey}}";
@@ -17799,10 +17799,34 @@ function formatCliHelp() {
   ].join("\n");
 }
 
-// src/mcp/library-service.ts
+// mcp/library-service.ts
 var fs2 = __toESM(require("node:fs"));
 var path2 = __toESM(require("node:path"));
 var import_turndown = __toESM(require_turndown_cjs());
+
+// src/node-builtins.ts
+async function loadNodeBuiltin(moduleName) {
+  const loaded = await import(moduleName);
+  return loaded;
+}
+function loadNodeFs() {
+  return loadNodeBuiltin("fs");
+}
+function loadNodePath() {
+  return loadNodeBuiltin("path");
+}
+function loadNodeOs() {
+  return loadNodeBuiltin("os");
+}
+function loadNodeChildProcess() {
+  return loadNodeBuiltin("child_process");
+}
+function loadNodeHttpTransport(isHttps) {
+  return loadNodeBuiltin(isHttps ? "https" : "http");
+}
+function loadNodeSqlite() {
+  return loadNodeBuiltin("node:sqlite");
+}
 
 // src/sources/zotero-normalizer.ts
 var CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
@@ -18347,7 +18371,7 @@ async function fetchZoteroLocalApiBibData(rawBaseUrl, httpGet) {
 async function desktopNodeHttpGet(url) {
   const parsed = new URL(url);
   const isHttps = parsed.protocol === "https:";
-  const transport = isHttps ? await import("node:https") : await import("node:http");
+  const transport = await loadNodeHttpTransport(isHttps);
   const hostnameLower = parsed.hostname.toLowerCase();
   const forceIpv4 = hostnameLower === "localhost" || hostnameLower === "127.0.0.1";
   return await new Promise((resolve3, reject) => {
@@ -18418,8 +18442,8 @@ function asNum(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 async function expandHomePath(rawPath) {
-  const os = await import("node:os");
-  const path4 = await import("node:path");
+  const os = await loadNodeOs();
+  const path4 = await loadNodePath();
   const trimmed = (rawPath || "").trim();
   if (!trimmed) {
     return path4.join(os.homedir(), "Zotero");
@@ -18433,8 +18457,8 @@ async function expandHomePath(rawPath) {
   return path4.resolve(trimmed);
 }
 async function resolveSqliteDatabasePaths(configuredPath) {
-  const fs4 = await import("node:fs");
-  const path4 = await import("node:path");
+  const fs4 = await loadNodeFs();
+  const path4 = await loadNodePath();
   const resolved = await expandHomePath(configuredPath);
   if (resolved.toLowerCase().endsWith(".sqlite") || resolved.toLowerCase().endsWith(".db")) {
     return {
@@ -18457,7 +18481,7 @@ async function resolveSqliteDatabasePaths(configuredPath) {
   };
 }
 async function getSqliteSourceFingerprint(dbPath) {
-  const fs4 = await import("node:fs");
+  const fs4 = await loadNodeFs();
   if (!fs4.existsSync(dbPath)) {
     throw new Error(`Zotero SQLite database not found at "${dbPath}".`);
   }
@@ -18476,8 +18500,8 @@ async function getSqliteSourceFingerprint(dbPath) {
   };
 }
 async function copySqliteWithSidecars(sourceDbPath, targetDir, targetBaseName) {
-  const fs4 = await import("node:fs");
-  const path4 = await import("node:path");
+  const fs4 = await loadNodeFs();
+  const path4 = await loadNodePath();
   const targetDbPath = path4.join(targetDir, targetBaseName);
   await fs4.promises.copyFile(sourceDbPath, targetDbPath);
   for (const suffix of ["-wal", "-shm"]) {
@@ -18493,8 +18517,7 @@ async function copySqliteWithSidecars(sourceDbPath, targetDir, targetBaseName) {
 }
 async function createSqliteRunner(snapshotDbPath) {
   try {
-    const sqliteModuleName = "node:sqlite";
-    const sqliteMod = await import(sqliteModuleName);
+    const sqliteMod = await loadNodeSqlite();
     if (typeof sqliteMod.DatabaseSync === "function") {
       const db = new sqliteMod.DatabaseSync(snapshotDbPath);
       if (typeof db.exec === "function") {
@@ -18515,7 +18538,7 @@ async function createSqliteRunner(snapshotDbPath) {
     }
   } catch {
   }
-  const childProcess = await import("node:child_process");
+  const childProcess = await loadNodeChildProcess();
   return {
     query(sql) {
       return new Promise((resolve3, reject) => {
@@ -18560,8 +18583,8 @@ async function listTables(runner) {
   return new Set(rows.map((r) => asStr(r.name)));
 }
 async function readOptionalBbtCitationKeys(zoteroDataDir, tempDir) {
-  const fs4 = await import("node:fs");
-  const path4 = await import("node:path");
+  const fs4 = await loadNodeFs();
+  const path4 = await loadNodePath();
   const map = /* @__PURE__ */ new Map();
   const bbtDbPath = path4.join(zoteroDataDir, "better-bibtex.sqlite");
   if (!fs4.existsSync(bbtDbPath)) return map;
@@ -18596,9 +18619,9 @@ function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinP
   return trimmed;
 }
 async function readZoteroSqliteBibData(configuredPath) {
-  const fs4 = await import("node:fs");
-  const os = await import("node:os");
-  const path4 = await import("node:path");
+  const fs4 = await loadNodeFs();
+  const os = await loadNodeOs();
+  const path4 = await loadNodePath();
   const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(configuredPath);
   const { fingerprint, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);
   const tempDir = await fs4.promises.mkdtemp(path4.join(os.tmpdir(), "zotero-lib-view-sqlite-"));
@@ -18887,7 +18910,7 @@ async function readZoteroSqliteBibData(configuredPath) {
   }
 }
 
-// src/mcp/library-service.ts
+// mcp/library-service.ts
 function asString(value) {
   return typeof value === "string" ? value : "";
 }
@@ -19475,7 +19498,7 @@ var ZoteroLibraryService = class {
   }
 };
 
-// src/mcp/server.ts
+// mcp/server.ts
 var SUPPORTED_PROTOCOL_VERSIONS = /* @__PURE__ */ new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
 var DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 var TOOLS = [
@@ -19962,7 +19985,7 @@ ${payload}`);
   });
 }
 
-// src/mcp/cli.ts
+// mcp/cli.ts
 function resolveServerVersion(scriptDir) {
   const manifestPath = path3.join(scriptDir, "manifest.json");
   try {

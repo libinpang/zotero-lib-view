@@ -1,19 +1,19 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import TurndownService from "turndown";
-import { parseBibData } from "../bib-data";
+import { parseBibData } from "../src/bib-data";
 import {
 	fetchZoteroLocalApiBibData,
 	fetchZoteroLocalApiVersion,
 	nodeFetchHttpGet,
 	normalizeLocalApiBaseUrl,
-} from "../sources/zotero-local-api";
+} from "../src/sources/zotero-local-api";
 import {
 	getSqliteSourceFingerprint,
 	readZoteroSqliteBibData,
 	resolveSqliteDatabasePaths,
-} from "../sources/zotero-sqlite";
-import type { BibData, Collection, Creator, Reference, ZoteroDataSource } from "../types";
+} from "../src/sources/zotero-sqlite";
+import type { BibData, Collection, Creator, Reference, ZoteroDataSource } from "../src/types";
 import type { McpRuntimeConfig } from "./config";
 
 export interface IndexedReference {

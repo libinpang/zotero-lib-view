@@ -1,4 +1,11 @@
 import { isRecord } from "../bib-data";
+import {
+	loadNodeChildProcess,
+	loadNodeFs,
+	loadNodeOs,
+	loadNodePath,
+	loadNodeSqlite,
+} from "../node-builtins";
 import type { BibData, Creator } from "../types";
 import {
 	buildBibDataFromNormalized,
@@ -24,20 +31,6 @@ export interface SqliteLoadResult {
 	lastModifiedIso: string;
 }
 
-interface SqliteStatementLike {
-	all(...params: unknown[]): unknown[];
-}
-
-interface SqliteDatabaseLike {
-	exec?(sql: string): void;
-	prepare(sql: string): SqliteStatementLike;
-	close(): void;
-}
-
-interface SqliteModuleLike {
-	DatabaseSync?: new (location: string) => SqliteDatabaseLike;
-}
-
 type SqlRow = Record<string, unknown>;
 
 interface SqliteQueryRunner {
@@ -58,8 +51,8 @@ function asNum(value: unknown): number {
 }
 
 async function expandHomePath(rawPath: string): Promise<string> {
-	const os = await import("node:os");
-	const path = await import("node:path");
+	const os = await loadNodeOs();
+	const path = await loadNodePath();
 	const trimmed = (rawPath || "").trim();
 	if (!trimmed) {
 		return path.join(os.homedir(), "Zotero");
@@ -74,8 +67,8 @@ async function expandHomePath(rawPath: string): Promise<string> {
 }
 
 export async function resolveSqliteDatabasePaths(configuredPath: string): Promise<SqliteResolvedPaths> {
-	const fs = await import("node:fs");
-	const path = await import("node:path");
+	const fs = await loadNodeFs();
+	const path = await loadNodePath();
 	const resolved = await expandHomePath(configuredPath);
 
 	if (resolved.toLowerCase().endsWith(".sqlite") || resolved.toLowerCase().endsWith(".db")) {
@@ -106,7 +99,7 @@ export async function getSqliteSourceFingerprint(dbPath: string): Promise<{
 	fingerprint: string;
 	lastModifiedIso: string;
 }> {
-	const fs = await import("node:fs");
+	const fs = await loadNodeFs();
 	if (!fs.existsSync(dbPath)) {
 		throw new Error(`Zotero SQLite database not found at "${dbPath}".`);
 	}
@@ -129,8 +122,8 @@ export async function getSqliteSourceFingerprint(dbPath: string): Promise<{
 }
 
 async function copySqliteWithSidecars(sourceDbPath: string, targetDir: string, targetBaseName: string): Promise<string> {
-	const fs = await import("node:fs");
-	const path = await import("node:path");
+	const fs = await loadNodeFs();
+	const path = await loadNodePath();
 	const targetDbPath = path.join(targetDir, targetBaseName);
 
 	await fs.promises.copyFile(sourceDbPath, targetDbPath);
@@ -150,8 +143,7 @@ async function copySqliteWithSidecars(sourceDbPath: string, targetDir: string, t
 async function createSqliteRunner(snapshotDbPath: string): Promise<SqliteQueryRunner> {
 	// Primary engine: Node/Electron built-in node:sqlite (zero external dependencies, full WAL support)
 	try {
-		const sqliteModuleName = "node:sqlite";
-		const sqliteMod = (await import(sqliteModuleName)) as unknown as SqliteModuleLike;
+		const sqliteMod = await loadNodeSqlite();
 		if (typeof sqliteMod.DatabaseSync === "function") {
 			const db = new sqliteMod.DatabaseSync(snapshotDbPath);
 			if (typeof db.exec === "function") {
@@ -176,7 +168,7 @@ async function createSqliteRunner(snapshotDbPath: string): Promise<SqliteQueryRu
 	}
 
 	// Fallback engine: sqlite3 CLI with -json output
-	const childProcess = await import("node:child_process");
+	const childProcess = await loadNodeChildProcess();
 	return {
 		query(sql: string): Promise<SqlRow[]> {
 			return new Promise((resolve, reject) => {
@@ -224,8 +216,8 @@ async function listTables(runner: SqliteQueryRunner): Promise<Set<string>> {
 }
 
 async function readOptionalBbtCitationKeys(zoteroDataDir: string, tempDir: string): Promise<Map<string, string>> {
-	const fs = await import("node:fs");
-	const path = await import("node:path");
+	const fs = await loadNodeFs();
+	const path = await loadNodePath();
 	const map = new Map<string, string>();
 	const bbtDbPath = path.join(zoteroDataDir, "better-bibtex.sqlite");
 	if (!fs.existsSync(bbtDbPath)) return map;
@@ -269,9 +261,9 @@ function resolveAttachmentLocalPath(
 }
 
 export async function readZoteroSqliteBibData(configuredPath: string): Promise<SqliteLoadResult> {
-	const fs = await import("node:fs");
-	const os = await import("node:os");
-	const path = await import("node:path");
+	const fs = await loadNodeFs();
+	const os = await loadNodeOs();
+	const path = await loadNodePath();
 
 	const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(configuredPath);
 	const { fingerprint, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);

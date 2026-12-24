@@ -1,4 +1,4 @@
-import { isRecord } from "../bib-data";
+import { isRecord } from "../src/bib-data";
 import { ZoteroLibraryService } from "./library-service";
 
 export interface JsonRpcRequest {

@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 export const mcpBuildOptions = {
 	absWorkingDir: fileURLToPath(new URL(".", import.meta.url)),
 	banner: {
-		js: "#!/usr/bin/env node\n/* Generated from src/mcp/cli.ts. See the repository for source. */",
+		js: "#!/usr/bin/env node\n/* Generated from mcp/cli.ts. See the repository for source. */",
 	},
-	entryPoints: ["src/mcp/cli.ts"],
+	entryPoints: ["mcp/cli.ts"],
 	bundle: true,
 	platform: "node",
 	external: ["node:sqlite", ...builtinModules, ...builtinModules.map(name => `node:${name}`)],

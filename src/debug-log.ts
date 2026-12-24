@@ -7,9 +7,7 @@ export class DebugLog {
     downloadLog(): void {
         if (!this.enabled) return;
         const url = URL.createObjectURL(new Blob([this.lines.join("\n")], { type: "text/plain" }));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "zotero-library-debug.txt";
+        const link = createEl("a", { attr: { href: url, download: "zotero-library-debug.txt" } });
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }

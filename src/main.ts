@@ -2,6 +2,7 @@ import { DebugLog } from "./debug-log";
 import { parseBibData, isRecord, createAnnotationElements } from "./bib-data";
 import { copyExternalImage } from "./desktop-files";
 import { renderLibraryTableMarkdown, resolveLibraryTableOutputPath } from "./library-table";
+import { loadNodeFs, loadNodePath } from "./node-builtins";
 import { desktopNodeHttpGet, fetchZoteroLocalApiBibData, normalizeLocalApiBaseUrl, type LocalApiHttpGet } from "./sources/zotero-local-api";
 import { readZoteroSqliteBibData, resolveSqliteDatabasePaths } from "./sources/zotero-sqlite";
 import ColorClassifier, { Palette, AlgorithmTypes } from "color-classifier"
@@ -896,13 +897,13 @@ export default class ZoteroLibraryPlugin extends Plugin {
 
 	async syncExternalSourceWatcher() {
 		this.closeExternalSourceWatcher();
-		if (this.settings.dataSource !== "zotero-sqlite" || !Platform.isDesktopApp) {
+		if (this.settings.dataSource !== "zotero-sqlite" || !Platform.isDesktop) {
 			return;
 		}
 
 		try {
-			const fs = await import("node:fs");
-			const path = await import("node:path");
+			const fs = await loadNodeFs();
+			const path = await loadNodePath();
 			const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(this.settings.zoteroDataDir);
 			if (!fs.existsSync(zoteroDataDir)) return;
 
@@ -944,7 +945,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 	getDataSourceMissingMessage(): string {
 		const source = this.settings.dataSource || "bib-json";
 		if (source === "zotero-sqlite") {
-			if (!Platform.isDesktopApp) {
+			if (!Platform.isDesktop) {
 				return "Direct Zotero SQLite reading requires the desktop app. Switch Data Source to Better BibTeX JSON on mobile.";
 			}
 			return "Could not read Zotero SQLite database. Please check the Zotero Data Directory setting in Zotero Lib View.";
@@ -967,7 +968,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		const source = this.settings.dataSource || "bib-json";
 
 		if (source === "zotero-sqlite") {
-			if (!Platform.isDesktopApp) {
+			if (!Platform.isDesktop) {
 				if (!silent) new Notice(this.getDataSourceMissingMessage());
 				this.discoveredLibraryFields = [];
 				this.discoveredSubFields = {};
@@ -994,7 +995,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				const apiUrl = this.settings.zoteroLocalApiUrl || DEFAULT_ZOTERO_LOCAL_API_URL;
 				// Zotero's local HTTP server drops requests containing an Origin header (which Obsidian's requestUrl attaches),
 				// and binds to IPv4 127.0.0.1 only. On desktop, use node:http/https directly to avoid Origin rejection and IPv6 ::1 mismatches.
-				const httpGet: LocalApiHttpGet = Platform.isDesktopApp
+				const httpGet: LocalApiHttpGet = Platform.isDesktop
 					? desktopNodeHttpGet
 					: async (url) => {
 						const response = await requestUrl({

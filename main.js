@@ -514,9 +514,7 @@ var DebugLog = class {
   downloadLog() {
     if (!this.enabled) return;
     const url = URL.createObjectURL(new Blob([this.lines.join("\n")], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "zotero-library-debug.txt";
+    const link = createEl("a", { attr: { href: url, download: "zotero-library-debug.txt" } });
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1e3);
   }
@@ -662,6 +660,30 @@ function createAnnotationElements(values) {
 
 // src/desktop-files.ts
 var import_obsidian2 = require("obsidian");
+
+// src/node-builtins.ts
+async function loadNodeBuiltin(moduleName) {
+  const loaded = await Promise.resolve().then(() => __toESM(require(moduleName)));
+  return loaded;
+}
+function loadNodeFs() {
+  return loadNodeBuiltin("fs");
+}
+function loadNodePath() {
+  return loadNodeBuiltin("path");
+}
+function loadNodeOs() {
+  return loadNodeBuiltin("os");
+}
+function loadNodeChildProcess() {
+  return loadNodeBuiltin("child_process");
+}
+function loadNodeHttpTransport(isHttps) {
+  return loadNodeBuiltin(isHttps ? "https" : "http");
+}
+function loadNodeSqlite() {
+  return loadNodeBuiltin("node:sqlite");
+}
 
 // src/utils.ts
 var import_obsidian = require("obsidian");
@@ -1368,13 +1390,13 @@ function decodeLegacyEscapes(value) {
 
 // src/desktop-files.ts
 async function copyExternalImage(app, source, destination) {
-  if (!import_obsidian2.Platform.isDesktopApp) {
+  if (!import_obsidian2.Platform.isDesktop) {
     new import_obsidian2.Notice("Copying images from Zotero storage requires the desktop app");
     return false;
   }
   const path = vaultRelativePath(destination);
   if (await app.vault.adapter.exists(path)) return true;
-  const fs = await Promise.resolve().then(() => __toESM(require("fs")));
+  const fs = await loadNodeFs();
   const bytes = await fs.promises.readFile(source);
   const folder = path.slice(0, path.lastIndexOf("/"));
   if (folder && !await app.vault.adapter.exists(folder)) await app.vault.adapter.mkdir(folder);
@@ -2063,7 +2085,7 @@ async function fetchZoteroLocalApiBibData(rawBaseUrl, httpGet) {
 async function desktopNodeHttpGet(url) {
   const parsed = new URL(url);
   const isHttps = parsed.protocol === "https:";
-  const transport = isHttps ? await Promise.resolve().then(() => __toESM(require("node:https"))) : await Promise.resolve().then(() => __toESM(require("node:http")));
+  const transport = await loadNodeHttpTransport(isHttps);
   const hostnameLower = parsed.hostname.toLowerCase();
   const forceIpv4 = hostnameLower === "localhost" || hostnameLower === "127.0.0.1";
   return await new Promise((resolve, reject) => {
@@ -2132,8 +2154,8 @@ function asNum(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 async function expandHomePath(rawPath) {
-  const os = await Promise.resolve().then(() => __toESM(require("node:os")));
-  const path = await Promise.resolve().then(() => __toESM(require("node:path")));
+  const os = await loadNodeOs();
+  const path = await loadNodePath();
   const trimmed = (rawPath || "").trim();
   if (!trimmed) {
     return path.join(os.homedir(), "Zotero");
@@ -2147,8 +2169,8 @@ async function expandHomePath(rawPath) {
   return path.resolve(trimmed);
 }
 async function resolveSqliteDatabasePaths(configuredPath) {
-  const fs = await Promise.resolve().then(() => __toESM(require("node:fs")));
-  const path = await Promise.resolve().then(() => __toESM(require("node:path")));
+  const fs = await loadNodeFs();
+  const path = await loadNodePath();
   const resolved = await expandHomePath(configuredPath);
   if (resolved.toLowerCase().endsWith(".sqlite") || resolved.toLowerCase().endsWith(".db")) {
     return {
@@ -2171,7 +2193,7 @@ async function resolveSqliteDatabasePaths(configuredPath) {
   };
 }
 async function getSqliteSourceFingerprint(dbPath) {
-  const fs = await Promise.resolve().then(() => __toESM(require("node:fs")));
+  const fs = await loadNodeFs();
   if (!fs.existsSync(dbPath)) {
     throw new Error(`Zotero SQLite database not found at "${dbPath}".`);
   }
@@ -2190,8 +2212,8 @@ async function getSqliteSourceFingerprint(dbPath) {
   };
 }
 async function copySqliteWithSidecars(sourceDbPath, targetDir, targetBaseName) {
-  const fs = await Promise.resolve().then(() => __toESM(require("node:fs")));
-  const path = await Promise.resolve().then(() => __toESM(require("node:path")));
+  const fs = await loadNodeFs();
+  const path = await loadNodePath();
   const targetDbPath = path.join(targetDir, targetBaseName);
   await fs.promises.copyFile(sourceDbPath, targetDbPath);
   for (const suffix of ["-wal", "-shm"]) {
@@ -2207,8 +2229,7 @@ async function copySqliteWithSidecars(sourceDbPath, targetDir, targetBaseName) {
 }
 async function createSqliteRunner(snapshotDbPath) {
   try {
-    const sqliteModuleName = "node:sqlite";
-    const sqliteMod = await Promise.resolve().then(() => __toESM(require(sqliteModuleName)));
+    const sqliteMod = await loadNodeSqlite();
     if (typeof sqliteMod.DatabaseSync === "function") {
       const db = new sqliteMod.DatabaseSync(snapshotDbPath);
       if (typeof db.exec === "function") {
@@ -2229,7 +2250,7 @@ async function createSqliteRunner(snapshotDbPath) {
     }
   } catch (e) {
   }
-  const childProcess = await Promise.resolve().then(() => __toESM(require("node:child_process")));
+  const childProcess = await loadNodeChildProcess();
   return {
     query(sql) {
       return new Promise((resolve, reject) => {
@@ -2274,8 +2295,8 @@ async function listTables(runner) {
   return new Set(rows.map((r) => asStr(r.name)));
 }
 async function readOptionalBbtCitationKeys(zoteroDataDir, tempDir) {
-  const fs = await Promise.resolve().then(() => __toESM(require("node:fs")));
-  const path = await Promise.resolve().then(() => __toESM(require("node:path")));
+  const fs = await loadNodeFs();
+  const path = await loadNodePath();
   const map = /* @__PURE__ */ new Map();
   const bbtDbPath = path.join(zoteroDataDir, "better-bibtex.sqlite");
   if (!fs.existsSync(bbtDbPath)) return map;
@@ -2310,9 +2331,9 @@ function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinP
   return trimmed;
 }
 async function readZoteroSqliteBibData(configuredPath) {
-  const fs = await Promise.resolve().then(() => __toESM(require("node:fs")));
-  const os = await Promise.resolve().then(() => __toESM(require("node:os")));
-  const path = await Promise.resolve().then(() => __toESM(require("node:path")));
+  const fs = await loadNodeFs();
+  const os = await loadNodeOs();
+  const path = await loadNodePath();
   const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(configuredPath);
   const { fingerprint, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "zotero-lib-view-sqlite-"));
@@ -3459,9 +3480,9 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
         }
       }
     }
-    const configDir = ((_d = (_c = this.app) == null ? void 0 : _c.vault) == null ? void 0 : _d.configDir) || ".obsidian";
+    const configDir = ((_d = (_c = this.app) == null ? void 0 : _c.vault) == null ? void 0 : _d.configDir) || "";
     const pluginId = ((_f = (_e = this.plugin) == null ? void 0 : _e.manifest) == null ? void 0 : _f.id) || "zotero-lib-view";
-    const relativePath = `${configDir}/plugins/${pluginId}/mcp-server.cjs`;
+    const relativePath = configDir ? `${configDir}/plugins/${pluginId}/mcp-server.cjs` : `<ConfigDir>/plugins/${pluginId}/mcp-server.cjs`;
     return basePath ? `${basePath}/${relativePath}` : `<Vault>/${relativePath}`;
   }
   async copyTextToClipboard(text2, successMessage) {
@@ -5026,12 +5047,12 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   }
   async syncExternalSourceWatcher() {
     this.closeExternalSourceWatcher();
-    if (this.settings.dataSource !== "zotero-sqlite" || !import_obsidian5.Platform.isDesktopApp) {
+    if (this.settings.dataSource !== "zotero-sqlite" || !import_obsidian5.Platform.isDesktop) {
       return;
     }
     try {
-      const fs = await Promise.resolve().then(() => __toESM(require("node:fs")));
-      const path = await Promise.resolve().then(() => __toESM(require("node:path")));
+      const fs = await loadNodeFs();
+      const path = await loadNodePath();
       const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(this.settings.zoteroDataDir);
       if (!fs.existsSync(zoteroDataDir)) return;
       const dbBase = path.basename(dbPath);
@@ -5068,7 +5089,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   getDataSourceMissingMessage() {
     const source = this.settings.dataSource || "bib-json";
     if (source === "zotero-sqlite") {
-      if (!import_obsidian5.Platform.isDesktopApp) {
+      if (!import_obsidian5.Platform.isDesktop) {
         return "Direct Zotero SQLite reading requires the desktop app. Switch Data Source to Better BibTeX JSON on mobile.";
       }
       return "Could not read Zotero SQLite database. Please check the Zotero Data Directory setting in Zotero Lib View.";
@@ -5088,7 +5109,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   async loadBibData(silent = false) {
     const source = this.settings.dataSource || "bib-json";
     if (source === "zotero-sqlite") {
-      if (!import_obsidian5.Platform.isDesktopApp) {
+      if (!import_obsidian5.Platform.isDesktop) {
         if (!silent) new import_obsidian5.Notice(this.getDataSourceMissingMessage());
         this.discoveredLibraryFields = [];
         this.discoveredSubFields = {};
@@ -5112,7 +5133,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     if (source === "zotero-local-api") {
       try {
         const apiUrl = this.settings.zoteroLocalApiUrl || DEFAULT_ZOTERO_LOCAL_API_URL;
-        const httpGet = import_obsidian5.Platform.isDesktopApp ? desktopNodeHttpGet : async (url) => {
+        const httpGet = import_obsidian5.Platform.isDesktop ? desktopNodeHttpGet : async (url) => {
           const response = await (0, import_obsidian5.requestUrl)({
             url,
             method: "GET",

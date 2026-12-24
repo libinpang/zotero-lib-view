@@ -11,7 +11,7 @@ class TFile { constructor(name) { this.path = name; this.name = name.split('/').
 const obsidian = {
     Plugin: class {}, ItemView: class {}, Modal: class {}, FuzzySuggestModal: class {}, PluginSettingTab: class {},
     MarkdownView: class {}, TFile, Notice: class { constructor(message) { notices.push(message); } },
-    Platform: {isDesktopApp: false}, normalizePath: value => path.posix.normalize(value).replace(/\/$/, ''),
+    Platform: {isDesktop: false, isDesktopApp: false}, normalizePath: value => path.posix.normalize(value).replace(/\/$/, ''),
     requestUrl: async opts => mockRequestUrl(opts),
 };
 function bundle(entry) {
@@ -19,7 +19,7 @@ function bundle(entry) {
     const sandbox = {module: {exports: {}}, exports: {}, URL, Event, Uint8Array, window: {clearTimeout() {}}, require: name => {
         requiredModules.push(name);
         if (name === 'obsidian') return obsidian;
-        if (name === 'fs' && obsidian.Platform.isDesktopApp) return {promises: {readFile: async () => Buffer.from([1, 2, 3])}};
+        if (name === 'fs' && obsidian.Platform.isDesktop) return {promises: {readFile: async () => Buffer.from([1, 2, 3])}};
         throw new Error('Unexpected module on mobile: ' + name);
     }};
     vm.runInNewContext(result.outputFiles[0].text, sandbox);
@@ -129,9 +129,11 @@ assert.equal(decodeLegacyEscapes('%u4E2D%20%FF%ZZ'), '中 \u00ff%ZZ');
     assert.equal(apiEntries[0].collections, 'API Col');
     plugin.settings.dataSource = 'bib-json';
 
+    obsidian.Platform.isDesktop = true;
     obsidian.Platform.isDesktopApp = true;
     assert.equal(await copyExternalImage(plugin.app, '/Zotero/storage/ABC/image.png', 'images/ABC.png'), true);
     assert.deepEqual([...new Uint8Array(binary)], [1, 2, 3]);
+    obsidian.Platform.isDesktop = false;
     obsidian.Platform.isDesktopApp = false;
 
     const selection = new ReferenceSuggestModal({}, plugin);

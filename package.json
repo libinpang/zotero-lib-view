@@ -11,8 +11,8 @@
     "build": "npm run typecheck && node esbuild.config.mjs production",
     "build:mcp": "npm run typecheck && node esbuild.mcp.mjs",
     "test": "node tests/attachment-templates.cjs && node tests/declarative-settings.cjs && node tests/plugin-regressions.cjs && node tests/release-versions.cjs && node tests/library-table.cjs && node tests/zotero-sources.cjs && node tests/mcp-server.cjs",
-    "lint": "eslint src --max-warnings 0",
-    "typecheck": "tsc --noEmit",
+    "lint": "eslint src mcp --max-warnings 0",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.mcp.json --noEmit",
     "check": "npm run lint && npm run typecheck && npm test",
     "verify-build": "node scripts/verify-build.mjs",
     "release:prepare": "node scripts/bump-version.cjs"
@@ -28,8 +28,7 @@
     "eslint": "^9.0.0",
     "esbuild": "^0.25.0",
     "obsidian": "^1.13.0",
-    "typescript": "^5.0.0",
-    "js-yaml": "^4.0.0"
+    "typescript": "^5.0.0"
   },
   "dependencies": {
     "color-classifier": "0.0.1",

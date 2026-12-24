@@ -1,4 +1,5 @@
 import { DEFAULT_ZOTERO_LOCAL_API_URL } from "../constants";
+import { loadNodeHttpTransport } from "../node-builtins";
 import type { BibData } from "../types";
 import { buildBibDataFromLocalApiPayloads } from "./zotero-normalizer";
 
@@ -127,7 +128,7 @@ export async function fetchZoteroLocalApiBibData(
 export async function desktopNodeHttpGet(url: string): Promise<LocalApiHttpResponse> {
 	const parsed = new URL(url);
 	const isHttps = parsed.protocol === "https:";
-	const transport = isHttps ? await import("node:https") : await import("node:http");
+	const transport = await loadNodeHttpTransport(isHttps);
 	const hostnameLower = parsed.hostname.toLowerCase();
 	const forceIpv4 = hostnameLower === "localhost" || hostnameLower === "127.0.0.1";
 

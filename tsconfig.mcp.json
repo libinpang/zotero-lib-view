@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "mcp/**/*.ts",
+    "src/**/*.ts"
+  ]
+}

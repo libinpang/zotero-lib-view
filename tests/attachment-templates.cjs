@@ -35,8 +35,42 @@ assert.equal(attachmentTemplateFields({attachments: [{path: 'files/a b.pdf'}]}).
 assert.equal(attachmentTemplateFields({attachments: [{path: '/100%.pdf'}]}).localFile, '[100%.pdf](file:///100%25.pdf)');
 console.log('Attachment template regression checks passed.');
 
-// Parse the rendered property using a YAML parser, not just string comparisons.
-const yaml = require('js-yaml');
+// Parse the rendered YAML mapping of string lists strictly (validating indentation, keys, empty lists, and quoted scalars).
+function parseYamlStringListMapping(source) {
+  const result = {};
+  const lines = source.split(/\r?\n/);
+  let currentKey = null;
+  for (const rawLine of lines) {
+    if (rawLine.trim() === '') continue;
+    const keyMatch = rawLine.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (keyMatch) {
+      currentKey = keyMatch[1];
+      const inlineValue = keyMatch[2].trim();
+      if (inlineValue === '') {
+        result[currentKey] = [];
+      } else if (inlineValue === '[]') {
+        result[currentKey] = [];
+      } else {
+        throw new Error(`Unexpected inline YAML value for ${currentKey}: ${inlineValue}`);
+      }
+      continue;
+    }
+    if (currentKey === null) throw new Error(`Unexpected YAML line before key: ${rawLine}`);
+    const emptyBlockMatch = rawLine.match(/^\s+\[\]\s*$/);
+    if (emptyBlockMatch) {
+      if (result[currentKey].length !== 0) throw new Error(`Unexpected [] after items for ${currentKey}`);
+      continue;
+    }
+    const itemMatch = rawLine.match(/^\s+-\s+(.*)$/);
+    if (!itemMatch) throw new Error(`Invalid YAML list item: ${rawLine}`);
+    const scalar = itemMatch[1].trim();
+    if (!scalar.startsWith('"') || !scalar.endsWith('"')) {
+      throw new Error(`Expected double-quoted YAML scalar: ${scalar}`);
+    }
+    result[currentKey].push(JSON.parse(scalar));
+  }
+  return result;
+}
 const {createZoteroReaderPathLinkYamlList} = sandbox.module.exports;
 const readerReference = {attachments: [
   {itemType: 'attachment', title: 'A "quoted" title \\ [PDF]\nnext line', select: 'zotero://select/library/items/ABCD1234'},
@@ -55,7 +89,7 @@ const readerOriginal = JSON.stringify(readerReference);
 const readerFields = attachmentTemplateFields(readerReference);
 const propertyTemplate = 'readerLinks:\n{{zoteroReaderLinkYamlList}}\ncopy:\n{{zoteroReaderLinkYamlList}}\n';
 const output = render(propertyTemplate, readerFields);
-const parsed = yaml.load(output);
+const parsed = parseYamlStringListMapping(output);
 const expectedURIs = [
   'zotero://open-pdf/library/items/ABCD1234',
   'zotero://open-pdf/groups/12345/items/EFGH5678',
@@ -69,13 +103,13 @@ assert.ok(!output.includes('{{'));
 for (const input of [{}, {attachments: []}, {attachments: [{title: 'No address'}]}]) {
   const fields = attachmentTemplateFields(input);
   const note = render(propertyTemplate, fields);
-  assert.deepEqual(yaml.load(note).readerLinks, []);
+  assert.deepEqual(parseYamlStringListMapping(note).readerLinks, []);
   for (const mode of ['Leave placeholder', 'Remove (entire row)', 'Replace with custom text']) {
-    assert.deepEqual(yaml.load(replaceMissingFields(note, mode, 'NA')).readerLinks, []);
+    assert.deepEqual(parseYamlStringListMapping(replaceMissingFields(note, mode, 'NA')).readerLinks, []);
   }
 }
 const oddURI = 'zotero://open-pdf/library/items/ABCD1234?label="quoted"&path=folder\\file';
 const scalarList = createZoteroReaderPathLinkYamlList({attachments: [{select: oddURI}]});
-assert.deepEqual(yaml.load('links:\n' + scalarList).links, [new URL(oddURI).href]);
+assert.deepEqual(parseYamlStringListMapping('links:\n' + scalarList).links, [new URL(oddURI).href]);
 assert.equal(createZoteroReaderPathLinkYamlList({attachments: [{select: 42}, null]}), '  []');
 console.log('Reader URI YAML regression checks passed.');

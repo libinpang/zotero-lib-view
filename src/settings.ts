@@ -46,9 +46,11 @@ export class SettingTab extends PluginSettingTab {
                 }
             }
         }
-        const configDir = this.app?.vault?.configDir || ".obsidian";
+        const configDir = this.app?.vault?.configDir || "";
         const pluginId = this.plugin?.manifest?.id || "zotero-lib-view";
-        const relativePath = `${configDir}/plugins/${pluginId}/mcp-server.cjs`;
+        const relativePath = configDir
+            ? `${configDir}/plugins/${pluginId}/mcp-server.cjs`
+            : `<ConfigDir>/plugins/${pluginId}/mcp-server.cjs`;
         return basePath ? `${basePath}/${relativePath}` : `<Vault>/${relativePath}`;
     }
 

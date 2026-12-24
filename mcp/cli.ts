@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import process from "node:process";
-import manifest from "../../manifest.json";
-import { isRecord } from "../bib-data";
+import manifest from "../manifest.json";
+import { isRecord } from "../src/bib-data";
 import { formatCliHelp, parseCliArgs, resolveRuntimeConfig } from "./config";
 import { ZoteroLibraryService } from "./library-service";
 import { attachStdioTransport, ZoteroMcpServer } from "./server";
