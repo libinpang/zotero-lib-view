@@ -10,23 +10,26 @@ Zotero Lib View is a comprehensive tool for importing, updating, and browsing yo
 
 This version introduces a **library-first workflow** and several quality-of-life improvements:
 
-- **Integrated Library View**: A dedicated table view that reads your Better BibTeX JSON directly. No more switching apps just to find a reference.
+- **Integrated Library View**: A dedicated table view that connects directly to your Zotero library via **Zotero SQLite (`zotero.sqlite`)**, **Zotero 7+ Local API**, or a **Better BibTeX JSON** file. No more switching apps just to find a reference.
+- **Direct Zotero Database & Local API Support**: Read `zotero.sqlite` directly (using safe temporary snapshot copies with WAL support, even when Zotero is closed) or connect live to Zotero 7+'s built-in Local API—no Better BibTeX export required on desktop. Native Zotero PDF annotations are also extracted automatically.
 - **Note-Aware Entries**: Clicking a citation key in the library view instantly opens its literature note. If the note doesn't exist, it is created from your template and opened automatically.
 - **Sidebar or Tab**: Open the library view as a normal tab or pin it to the right sidebar.
 - **Custom Obsidian URI Support**: Use links like `obsidian://zotero-library?vault=YourVault&view=tab` to jump straight into your library.
-- **Automatic Sync**: Watches for changes in your exported `My Library.json` and refreshes the view.
+- **Automatic Sync**: Watches for changes in your exported Better BibTeX JSON or local `zotero.sqlite` / `zotero.sqlite-wal` and refreshes the view automatically.
 - **Configurable Columns**: Customize which metadata fields are visible (Notes, Year, Type, Title, Authors, Publication, Tags, Collections, Parent Collections, Added, etc.) and their order.
 - **Note-Page Integration**: Adds a header button to your literature notes to quickly jump back to the library entry.
 - **Markdown Library Table Export**: Export the Library View (matching your configured columns, sort order, and note wikilinks) into a single Markdown table note for AI agents or offline reference, with optional auto-sync.
-- **Companion MCP Server (stdio / Node CLI)**: Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library and Obsidian literature notes without opening Obsidian.
+- **Companion MCP Server (stdio / Node CLI)**: Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library (SQLite, Local API, or Better BibTeX JSON) and Obsidian literature notes without opening Obsidian.
 
 ## Recommended Workflow
 
-1. **Export**: Export your Zotero library (or specific collection) as **Better BibTeX JSON**.
-2. **Auto-Update**: (Optional) In Zotero, select "Keep updated" so the JSON file reflects your latest library changes.
-3. **Configure**: Save the JSON inside your vault and point the plugin settings to its location and your desired storage folder for literature notes.
-4. **Browse & Create**: Use the **Library View** to explore your references. Click any cite key to generate or open the corresponding literature note.
-5. **Read & Annotate**: Enjoy a seamless transition from browsing your library to editing your research notes.
+1. **Choose a Data Source**: Open **Settings → Zotero Lib View → Import Library → Data Source** and pick one of:
+   - **Zotero SQLite database (direct, desktop)**: Reads `zotero.sqlite` directly—works offline with zero Zotero plugins required.
+   - **Zotero Local API (Zotero 7+, desktop)**: Connects live to Zotero's built-in local HTTP API (`http://127.0.0.1:23119`).
+   - **Better BibTeX JSON (vault file)**: Classic workflow using an exported JSON inside your vault (works on both desktop and mobile).
+2. **Test & Configure**: Click **Test Connection** to verify your data source and set your desired folder and template for literature notes.
+3. **Browse & Create**: Use the **Library View** to explore your references. Click any cite key to generate or open the corresponding literature note.
+4. **Read & Annotate**: Enjoy a seamless transition from browsing your library to editing your research notes.
 
 ![](images/library-with-note.png)
 
@@ -51,11 +54,11 @@ If you have the [BRAT plugin](https://github.com/TfTHacker/obsidian42-brat/) ins
 
 The Library View is the core enhancement of this fork. It allows you to interact with your bibliography as a structured database within your workspace.
 
-- **Configurable Columns**: Choose from `Obsidian Notes`, `Year`, `Type`, `Title`, `Authors`, `Publication`, `Tags`, `Collections`, `Parent Collections`, `Added`, or any custom field provided by Better BibTeX.
+- **Configurable Columns**: Choose from `Obsidian Notes`, `Year`, `Type`, `Title`, `Authors`, `Publication`, `Tags`, `Collections`, `Parent Collections`, `Added`, or any custom field discovered from your Zotero data source.
 - **Live Search**: The search bar searches across the *full* library record, including abstract and tags, even if they aren't visible as columns.
 - **Sorting**: Click any sortable header to reorder your library.
 - **Note-Aware**: Clicking the cite key opens the note; clicking `Actions` buttons lets you jump to Zotero, Web, or the PDF.
-- **One-Click Table Export**: Click the **Export Table** button in the Library View header to generate a Markdown table matching the current columns and sort order.
+- **One-Click Refresh & Table Export**: Click **Refresh** to reload live data on demand, or **Export Table** in the Library View header to generate a Markdown table matching the current columns and sort order.
 
 ![](images/library-view-overview.png)
 
@@ -72,14 +75,17 @@ Export your entire library into a single Markdown note whose columns, custom fie
 - **How to export**: Click **Export Table** in the Library View header, or run the command **Zotero Lib View: Export Library Table**.
 - **Settings**:
   - **Library Table File**: Relative vault path for the generated Markdown table (defaults to `Zotero Library Table.md`; leave blank to save inside your configured Export Path).
-  - **Auto Export Library Table**: Automatically keep the table up to date whenever your Better BibTeX JSON, literature notes, or Library View sort order changes.
+  - **Auto Export Library Table**: Automatically keep the table up to date whenever your Better BibTeX JSON, Zotero SQLite database, literature notes, or Library View sort order changes.
 - **What's included**: YAML frontmatter with library stats, note wikilinks (`[[...]]`) in the `Obsidian Notes` column so agents can follow links into individual literature notes, and Markdown links for PDF/Web/Zotero actions.
 
 ### 2. Companion MCP Server (stdio / Node CLI)
 
 For external AI clients that support the **Model Context Protocol (MCP)**—such as **Claude Desktop**, **Cursor**, **Antigravity**, and **Claude Code**—this repository ships with a standalone, zero-extra-dependency stdio MCP server (`mcp-server.cjs`).
 
-- **Auto-discovery & hot reload**: When located inside `<Vault>/.obsidian/plugins/zotero-lib-view/`, `mcp-server.cjs` automatically detects your vault root and reads `data.json` (`bibPath`, `exportPath`, `exportTitle`). Whenever Better BibTeX updates your JSON on disk, the server reloads automatically without restarting your AI client.
+- **Auto-discovery & hot reload**: When located inside `<Vault>/.obsidian/plugins/zotero-lib-view/`, `mcp-server.cjs` automatically detects your vault root and reads `data.json` (`dataSource`, `bibPath`, `zoteroDataDir`, `zoteroLocalApiUrl`, `exportPath`, `exportTitle`). It hot-reloads automatically across all three data sources without restarting your AI client:
+  - `bib-json`: watches JSON `mtime` and file size.
+  - `zotero-sqlite`: tracks `zotero.sqlite` and `zotero.sqlite-wal` timestamps/sizes and reads safely via a temporary snapshot copy.
+  - `zotero-local-api`: checks Zotero's `Last-Modified-Version` header before re-fetching the library.
 - **One-click setup in Settings**: Open **Settings → Zotero Lib View → AI Agent Integration** to view the pre-filled JSON snippet for your vault and click **Copy MCP JSON** or **Copy Claude Code CLI**.
 - **Example MCP client configuration**:
 
@@ -104,14 +110,51 @@ For external AI clients that support the **Model Context Protocol (MCP)**—such
   - `get_literature_note`: Read the associated Obsidian Markdown literature note (supports `offset` and `maxChars` pagination).
   - `search_literature_notes`: Full-text search across exported Obsidian literature notes with context snippets.
 - **Exposed MCP Resources**: `zotero://library/overview`, `zotero://library/collections`, `zotero://library/tags`.
-- **Optional CLI flags & environment variables**: `--vault` (`ZOTERO_LIB_VAULT`), `--bib` (`ZOTERO_LIB_BIB`), `--export-path` (`ZOTERO_LIB_EXPORT_PATH`), `--export-title` (`ZOTERO_LIB_EXPORT_TITLE`), `--config` (`ZOTERO_LIB_CONFIG`).
+- **Optional CLI flags & environment variables**:
+  - `--source <bib-json|zotero-sqlite|zotero-local-api>` (`ZOTERO_LIB_SOURCE`)
+  - `--vault <path>` (`ZOTERO_LIB_VAULT`)
+  - `--bib <path>` (`ZOTERO_LIB_BIB`)
+  - `--zotero-dir <path>` (`ZOTERO_LIB_ZOTERO_DIR`)
+  - `--local-api-url <url>` (`ZOTERO_LIB_LOCAL_API_URL`)
+  - `--export-path <path>` (`ZOTERO_LIB_EXPORT_PATH`)
+  - `--export-title <template>` (`ZOTERO_LIB_EXPORT_TITLE`)
+  - `--config <path>` (`ZOTERO_LIB_CONFIG`)
 - **Rebuilding from source**: Run `npm run build:mcp` to rebuild `mcp-server.cjs`.
 
 ---
 
-## Importing your Zotero Library into Obsidian
+## Connecting Your Zotero Library to Obsidian
 
-To import your references and notes from Zotero, export your library as a Better BibTeX JSON file and save it inside your vault. Then follow these steps:
+Under **Settings → Zotero Lib View → Import Library**, select one of three data sources and click **Test Connection** to verify it:
+
+| Data Source | Platform | Zotero Running? | Better BibTeX Required? | Auto-Refresh |
+| :--- | :--- | :--- | :--- | :--- |
+| **Zotero SQLite database** | Desktop | No (works offline) | No | Watches `zotero.sqlite` / `-wal` |
+| **Zotero Local API** | Desktop | Yes (Zotero 7+) | No | Manual **Refresh** button / live on load |
+| **Better BibTeX JSON** | Desktop & Mobile | Only for export | Yes | Watches vault JSON file |
+
+### Option 1: Direct Zotero SQLite Database (`zotero-sqlite`)
+
+Read your local Zotero database directly without exporting JSON or running Zotero:
+
+- Set **Data Source** to **Zotero SQLite database (direct, desktop)**.
+- Set **Zotero Data Directory or SQLite Path** to your Zotero data folder (e.g., `~/Zotero`) or directly to `zotero.sqlite`. Leave it blank to auto-detect `~/Zotero`.
+- **Safe read-only access**: Before querying, the plugin copies `zotero.sqlite` (along with `-wal` and `-shm` sidecars when present) into a temporary directory and opens the snapshot read-only (`PRAGMA query_only = ON`), then removes the temporary copy immediately. Your live Zotero database is never locked or modified.
+- **Citation keys**: Resolved in order from Zotero's native `citationKey` field → `Citation Key:` in `Extra` → `better-bibtex.sqlite` (if present in the same folder) → Zotero `itemKey`.
+- **Native PDF annotations**: Un-exported PDF highlights, comments, and image annotations from `itemAnnotations` are automatically included alongside your Zotero notes without duplicating annotations already added to a Zotero note.
+
+### Option 2: Zotero 7+ Local API (`zotero-local-api`)
+
+Connect live to Zotero 7+'s built-in read-only local HTTP API without touching SQLite files:
+
+- In Zotero, open **Settings → Advanced** and enable **"Allow other applications on this computer to communicate with Zotero"**.
+- In Obsidian, set **Data Source** to **Zotero Local API (Zotero 7+, desktop)**.
+- Set **Zotero Local API URL** to `http://127.0.0.1:23119` (default; `http://localhost:23119` is also supported).
+- **Citation keys & native annotations**: Automatically reads native `citationKey` (falling back to `Extra` → `itemKey`), local attachment paths from enclosure links, child notes, and un-exported native PDF annotations.
+
+### Option 3: Better BibTeX JSON (`bib-json`, Desktop & Mobile)
+
+Export your library as a Better BibTeX JSON file and save it inside your vault (recommended if you also sync and browse on Obsidian Mobile):
 
 - install within Zotero the plugin ["Better BibTex for Zotero"](https://retorque.re/zotero-better-bibtex/installation/).
 - in the main menu of Zotero go to `File > Export Library` (or right-click a collection/folder and select `Export Collection/Items`).
@@ -119,7 +162,7 @@ To import your references and notes from Zotero, export your library as a Better
 - select **"Export Notes"** if you would like to import annotations into Obsidian.
 - *(Optional)* select **"Keep updated"** to automatically update the exported library once an entry is changed.
 - save the BetterBibTex JSON file in a folder **within** your Obsidian Vault.
-- in the plugin settings within Obsidian, add the **relative path** to the JSON file and the folder where you would like literature notes to be stored.
+- in the plugin settings within Obsidian, set **Data Source** to **Better BibTeX JSON (vault file)**, add the **relative path** to the JSON file, and configure the folder where you would like literature notes to be stored.
 
 ![](images/Export_Zotero.jpg)
 
