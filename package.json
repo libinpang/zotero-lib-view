@@ -10,7 +10,7 @@
     "dev": "node esbuild.config.mjs",
     "build": "npm run typecheck && node esbuild.config.mjs production",
     "build:mcp": "npm run typecheck && node esbuild.mcp.mjs",
-    "test": "node tests/attachment-templates.cjs && node tests/declarative-settings.cjs && node tests/plugin-regressions.cjs && node tests/release-versions.cjs && node tests/library-table.cjs && node tests/mcp-server.cjs",
+    "test": "node tests/attachment-templates.cjs && node tests/declarative-settings.cjs && node tests/plugin-regressions.cjs && node tests/release-versions.cjs && node tests/library-table.cjs && node tests/zotero-sources.cjs && node tests/mcp-server.cjs",
     "lint": "eslint src --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck && npm test",

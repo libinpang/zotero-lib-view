@@ -1,8 +1,10 @@
 const assert = require("node:assert/strict");
 const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
 
 const repoRoot = path.resolve(__dirname, "..");
 const serverPath = path.join(repoRoot, "mcp-server.cjs");
@@ -303,7 +305,160 @@ async function run() {
 		fs.rmSync(fixture.root, { recursive: true, force: true });
 	}
 
-	console.log("Passed: MCP stdio handshake, tools, resources, error handling, and hot reload.");
+	console.log("Passed: MCP stdio handshake, tools, resources, error handling, and hot reload (BBT JSON).");
+
+	// Verify MCP server with direct Zotero SQLite source + hot-reload
+	await runSqliteMcpTest();
+
+	// Verify MCP server with Zotero Local API source + Last-Modified-Version hot-reload
+	await runLocalApiMcpTest();
+}
+
+async function runSqliteMcpTest() {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "zotero-lib-view-mcp-sqlite-"));
+	const notesDir = path.join(root, "References");
+	const zoteroDir = path.join(root, "Zotero");
+	fs.mkdirSync(notesDir, { recursive: true });
+	fs.mkdirSync(zoteroDir, { recursive: true });
+
+	const dbPath = path.join(zoteroDir, "zotero.sqlite");
+	const db = new DatabaseSync(dbPath);
+	db.exec(`
+		PRAGMA journal_mode = WAL;
+		CREATE TABLE libraries (libraryID INTEGER PRIMARY KEY, type TEXT NOT NULL);
+		CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
+		CREATE TABLE fieldsCombined (fieldID INTEGER PRIMARY KEY, fieldName TEXT NOT NULL);
+		CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INT NOT NULL, dateAdded TEXT NOT NULL, dateModified TEXT NOT NULL, libraryID INT NOT NULL, key TEXT NOT NULL, version INT NOT NULL DEFAULT 0);
+		CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY);
+		CREATE TABLE itemDataValues (valueID INTEGER PRIMARY KEY, value TEXT);
+		CREATE TABLE itemData (itemID INT, fieldID INT, valueID INT, PRIMARY KEY (itemID, fieldID));
+		CREATE TABLE creatorTypes (creatorTypeID INTEGER PRIMARY KEY, creatorType TEXT);
+		CREATE TABLE creators (creatorID INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT, fieldMode INT);
+		CREATE TABLE itemCreators (itemID INT, creatorID INT, creatorTypeID INT, orderIndex INT);
+		CREATE TABLE tags (tagID INTEGER PRIMARY KEY, name TEXT NOT NULL);
+		CREATE TABLE itemTags (itemID INT, tagID INT, type INT);
+		CREATE TABLE collections (collectionID INTEGER PRIMARY KEY, collectionName TEXT NOT NULL, parentCollectionID INT, libraryID INT NOT NULL, key TEXT NOT NULL);
+		CREATE TABLE collectionItems (collectionID INT, itemID INT, orderIndex INT);
+		CREATE TABLE itemAttachments (itemID INTEGER PRIMARY KEY, parentItemID INT, linkMode INT, contentType TEXT, path TEXT);
+		CREATE TABLE itemNotes (itemID INTEGER PRIMARY KEY, parentItemID INT, note TEXT, title TEXT);
+		INSERT INTO libraries VALUES (1, 'user');
+		INSERT INTO itemTypes VALUES (1, 'journalArticle');
+		INSERT INTO fieldsCombined VALUES (1, 'title'), (2, 'date'), (3, 'citationKey');
+		INSERT INTO items VALUES (1, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00', 1, 'SQLKEY01', 1);
+		INSERT INTO itemDataValues VALUES (1, 'Direct SQLite Paper'), (2, '2026'), (3, 'sqlite2026');
+		INSERT INTO itemData VALUES (1, 1, 1), (1, 2, 2), (1, 3, 3);
+	`);
+	db.close();
+
+	const client = new StdioMcpClient(["--vault", root, "--source", "zotero-sqlite", "--zotero-dir", zoteroDir, "--export-path", "References"]);
+	try {
+		await client.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
+		const overview1 = JSON.parse((await client.request("tools/call", { name: "get_library_overview", arguments: {} })).result.content[0].text);
+		assert.equal(overview1.dataSource, "zotero-sqlite");
+		assert.equal(overview1.totalReferences, 1);
+
+		// Insert a second paper directly into SQLite and verify hot-reload
+		const db2 = new DatabaseSync(dbPath);
+		db2.exec(`
+			INSERT INTO items VALUES (2, 1, '2026-02-01 00:00:00', '2026-02-01 00:00:00', 1, 'SQLKEY02', 2);
+			INSERT INTO itemDataValues VALUES (4, 'Second SQLite Paper'), (5, 'sqlite2026b');
+			INSERT INTO itemData VALUES (2, 1, 4), (2, 2, 2), (2, 3, 5);
+		`);
+		db2.close();
+		const futureTime = new Date(Date.now() + 2000);
+		fs.utimesSync(dbPath, futureTime, futureTime);
+
+		const overview2 = JSON.parse((await client.request("tools/call", { name: "get_library_overview", arguments: {} })).result.content[0].text);
+		assert.equal(overview2.totalReferences, 2);
+	} finally {
+		client.close();
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+	console.log("Passed: MCP server with Zotero SQLite source and hot reload.");
+}
+
+async function runLocalApiMcpTest() {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "zotero-lib-view-mcp-api-"));
+	fs.mkdirSync(path.join(root, "References"), { recursive: true });
+
+	let version = "10";
+	const itemsPayload = [
+		{
+			key: "APIKEY01",
+			version: 10,
+			data: {
+				key: "APIKEY01",
+				itemType: "journalArticle",
+				title: "Local API Paper",
+				citationKey: "localapi2026",
+				date: "2026",
+				creators: [{ creatorType: "author", firstName: "Lin", lastName: "Chen" }],
+				tags: [{ tag: "local-api" }],
+				collections: [],
+			},
+		},
+	];
+
+	const httpServer = http.createServer((req, res) => {
+		// Mirror Zotero's embedded httpd.js behavior: drop requests containing an Origin header.
+		if (req.headers.origin) {
+			res.destroy();
+			return;
+		}
+		const url = req.url || "";
+		res.setHeader("Content-Type", "application/json");
+		res.setHeader("Last-Modified-Version", version);
+		if (url.includes("/collections")) {
+			res.setHeader("Total-Results", "0");
+			res.end("[]");
+			return;
+		}
+		const parsedUrl = new URL(url, "http://127.0.0.1");
+		if (parsedUrl.searchParams.get("limit") === "1") {
+			res.setHeader("Total-Results", String(itemsPayload.length));
+			res.end(JSON.stringify(itemsPayload.slice(0, 1)));
+			return;
+		}
+		res.setHeader("Total-Results", String(itemsPayload.length));
+		res.end(JSON.stringify(itemsPayload));
+	});
+
+	await new Promise(resolve => httpServer.listen(0, "127.0.0.1", resolve));
+	const address = httpServer.address();
+	const baseUrl = `http://127.0.0.1:${address.port}`;
+	const client = new StdioMcpClient(["--vault", root, "--source", "zotero-local-api", "--local-api-url", baseUrl, "--export-path", "References"]);
+
+	try {
+		await client.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
+		const overview1 = JSON.parse((await client.request("tools/call", { name: "get_library_overview", arguments: {} })).result.content[0].text);
+		assert.equal(overview1.dataSource, "zotero-local-api");
+		assert.equal(overview1.totalReferences, 1);
+
+		// Bump Last-Modified-Version and add an item to verify hot-reload
+		version = "11";
+		itemsPayload.push({
+			key: "APIKEY02",
+			version: 11,
+			data: {
+				key: "APIKEY02",
+				itemType: "preprint",
+				title: "Updated Local API Paper",
+				citationKey: "localapi2026b",
+				date: "2026",
+				creators: [],
+				tags: [],
+				collections: [],
+			},
+		});
+
+		const overview2 = JSON.parse((await client.request("tools/call", { name: "get_library_overview", arguments: {} })).result.content[0].text);
+		assert.equal(overview2.totalReferences, 2);
+	} finally {
+		client.close();
+		await new Promise(resolve => httpServer.close(resolve));
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+	console.log("Passed: MCP server with Zotero Local API source and version-based hot reload.");
 }
 
 run().catch(error => {

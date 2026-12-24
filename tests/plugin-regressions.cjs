@@ -1,18 +1,21 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { builtinModules } = require('node:module');
 const vm = require('node:vm');
 const path = require('node:path');
 const esbuild = require('esbuild');
 const notices = [];
 const requiredModules = [];
+let mockRequestUrl = async () => ({ status: 200, text: '[]', headers: {} });
 class TFile { constructor(name) { this.path = name; this.name = name.split('/').pop(); this.basename = this.name.replace(/\.md$/, ''); } }
 const obsidian = {
     Plugin: class {}, ItemView: class {}, Modal: class {}, FuzzySuggestModal: class {}, PluginSettingTab: class {},
     MarkdownView: class {}, TFile, Notice: class { constructor(message) { notices.push(message); } },
     Platform: {isDesktopApp: false}, normalizePath: value => path.posix.normalize(value).replace(/\/$/, ''),
+    requestUrl: async opts => mockRequestUrl(opts),
 };
 function bundle(entry) {
-    const result = esbuild.buildSync({entryPoints: [entry], bundle: true, target: 'es2018', supported: {'dynamic-import': false}, format: 'cjs', external: ['obsidian', 'fs'], write: false});
+    const result = esbuild.buildSync({entryPoints: [entry], bundle: true, target: 'es2018', supported: {'dynamic-import': false}, format: 'cjs', external: ['obsidian', 'electron', 'node:sqlite', ...builtinModules, ...builtinModules.map(name => `node:${name}`)], write: false});
     const sandbox = {module: {exports: {}}, exports: {}, URL, Event, Uint8Array, window: {clearTimeout() {}}, require: name => {
         requiredModules.push(name);
         if (name === 'obsidian') return obsidian;
@@ -105,6 +108,27 @@ assert.equal(decodeLegacyEscapes('%u4E2D%20%FF%ZZ'), '中 \u00ff%ZZ');
     const before = requiredModules.length;
     assert.equal(await copyExternalImage(plugin.app, '/Zotero/storage/ABC/image.png', 'images/ABC.png'), false);
     assert.equal(requiredModules.length, before, 'Mobile must never import fs');
+    plugin.settings.dataSource = 'zotero-sqlite';
+    assert.equal(await plugin.loadBibData(true), undefined, 'Mobile must refuse direct SQLite load cleanly');
+    assert.equal(requiredModules.length, before, 'Mobile SQLite guard must never import Node modules');
+    plugin.settings.dataSource = 'zotero-local-api';
+    mockRequestUrl = async ({ url }) => {
+        if (url.includes('/collections')) {
+            return { status: 200, headers: { 'Last-Modified-Version': '10' }, text: JSON.stringify([{ key: 'C1', data: { key: 'C1', name: 'API Col', parentCollection: false } }]) };
+        }
+        return {
+            status: 200,
+            headers: { 'Last-Modified-Version': '10', 'Total-Results': '1' },
+            text: JSON.stringify([{ key: 'K1', version: 10, data: { key: 'K1', itemType: 'journalArticle', title: 'Live API Paper', citationKey: 'api2026', date: '2026', collections: ['C1'], creators: [{ creatorType: 'author', firstName: 'Ada', lastName: 'Lovelace' }], tags: [{ tag: 'api' }] } }]),
+        };
+    };
+    const apiData = await plugin.loadBibData(true);
+    assert.equal(apiData.items.length, 1);
+    assert.equal(apiData.items[0].citationKey, 'api2026');
+    const apiEntries = plugin.buildLibraryEntries(apiData);
+    assert.equal(apiEntries[0].collections, 'API Col');
+    plugin.settings.dataSource = 'bib-json';
+
     obsidian.Platform.isDesktopApp = true;
     assert.equal(await copyExternalImage(plugin.app, '/Zotero/storage/ABC/image.png', 'images/ABC.png'), true);
     assert.deepEqual([...new Uint8Array(binary)], [1, 2, 3]);

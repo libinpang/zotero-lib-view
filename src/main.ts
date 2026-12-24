@@ -2,11 +2,14 @@ import { DebugLog } from "./debug-log";
 import { parseBibData, isRecord, createAnnotationElements } from "./bib-data";
 import { copyExternalImage } from "./desktop-files";
 import { renderLibraryTableMarkdown, resolveLibraryTableOutputPath } from "./library-table";
+import { desktopNodeHttpGet, fetchZoteroLocalApiBibData, normalizeLocalApiBaseUrl, type LocalApiHttpGet } from "./sources/zotero-local-api";
+import { readZoteroSqliteBibData, resolveSqliteDatabasePaths } from "./sources/zotero-sqlite";
 import ColorClassifier, { Palette, AlgorithmTypes } from "color-classifier"
-import { Plugin, Notice, normalizePath, ItemView, MarkdownView, setIcon, TFile, TAbstractFile, WorkspaceLeaf } from "obsidian";
+import { Plugin, Notice, Platform, normalizePath, ItemView, MarkdownView, setIcon, requestUrl, TFile, TAbstractFile, WorkspaceLeaf } from "obsidian";
 import TurndownService from 'turndown';
 import {
 	DEFAULT_SETTINGS,
+	DEFAULT_ZOTERO_LOCAL_API_URL,
 	templateAdmonition,
 	templatePlain,
 	ZOTERO_LIBRARY_VIEW_TYPE,
@@ -116,7 +119,7 @@ class ZoteroLibraryView extends ItemView {
 
 		const data = await this.plugin.loadBibData(true);
 		if (data == null) {
-			container.createEl("p", { text: "No BetterBibTex JSON file found. Please check the Zotero Lib View settings." });
+			container.createEl("p", { text: this.plugin.getDataSourceMissingMessage() });
 			return;
 		}
 
@@ -126,13 +129,21 @@ class ZoteroLibraryView extends ItemView {
 		const titleWrap = header.createDiv({ cls: "zotero-library-title-wrap" });
 		titleWrap.createEl("h2", { text: "Zotero Lib View" });
 		titleWrap.createEl("p", {
-			text: `Source: ${this.plugin.settings.bibPath || "My Library.json"}`,
+			text: `Source: ${this.plugin.getDataSourceLabel()}`,
 		});
 
 		const controls = header.createDiv({ cls: "zotero-library-controls" });
 		const searchInput = controls.createEl("input");
 		searchInput.type = "search";
 		searchInput.placeholder = "Search cite key, title, authors, tags...";
+
+		const refreshButton = controls.createEl("button", {
+			text: "Refresh",
+		});
+		refreshButton.setAttr("aria-label", "Reload library from the configured Zotero data source");
+		refreshButton.addEventListener("click", () => {
+			this.plugin.runTask(this.renderLibrary());
+		});
 
 		const exportTableButton = controls.createEl("button", {
 			text: "Export Table",
@@ -347,9 +358,11 @@ export default class ZoteroLibraryPlugin extends Plugin {
 	isAutoImportRunning: boolean;
 	discoveredLibraryFields: string[];
 	discoveredSubFields: Record<string, string[]>;
+	externalSqliteWatcher: { close(): void } | null;
 
 	async onload() {
 		await this.loadSettings();
+		this.externalSqliteWatcher = null;
 		await this.refreshDiscoveredLibraryFields(true);
 
 		this.autoImportDebounce = undefined;
@@ -438,10 +451,12 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		}));
 
 		this.registerBibFileWatcher();
+		await this.syncExternalSourceWatcher();
 		this.initHeaderLibraryButton();
 	}
 
 	onunload() {
+		this.closeExternalSourceWatcher();
 		if (this.autoImportDebounce != undefined) {
 			window.clearTimeout(this.autoImportDebounce);
 			this.autoImportDebounce = undefined;
@@ -473,6 +488,13 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				} else if (value !== undefined && typeof value === typeof defaultValue) {
 					Object.defineProperty(this.settings, key, {value, writable: true, enumerable: true, configurable: true});
 				}
+			}
+			if (
+				this.settings.dataSource !== "bib-json" &&
+				this.settings.dataSource !== "zotero-sqlite" &&
+				this.settings.dataSource !== "zotero-local-api"
+			) {
+				this.settings.dataSource = "bib-json";
 			}
 			if (isRecord(saved.fieldPropertyMapping)) {
 				this.settings.fieldPropertyMapping = Object.fromEntries(Object.entries(saved.fieldPropertyMapping).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
@@ -721,7 +743,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		const data = await this.loadBibData(silent);
 		if (data == null) {
 			if (!silent) {
-				new Notice("No BetterBibTex JSON file found. Please check the Zotero Lib View settings.");
+				new Notice(this.getDataSourceMissingMessage());
 			}
 			return null;
 		}
@@ -736,7 +758,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				this.compareLibraryEntries(first, second, column, direction),
 			sortColumn: this.settings.libraryViewSortColumn || "Added",
 			sortDirection: this.settings.libraryViewSortDirection || "desc",
-			bibPath: this.settings.bibPath || "My Library.json",
+			bibPath: this.getDataSourceLabel(),
 		});
 
 		const outputPath = this.getLibraryTableOutputPath();
@@ -774,6 +796,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 
 	registerBibFileWatcher() {
 		const scheduleImport = (file: TAbstractFile) => {
+			if ((this.settings.dataSource || "bib-json") !== "bib-json") return;
 			const bibPath = normalizePath(this.settings.bibPath || "");
 			if (bibPath === "" || file.path !== bibPath) return;
 
@@ -860,7 +883,150 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		}
 	}
 
+	closeExternalSourceWatcher() {
+		if (this.externalSqliteWatcher) {
+			try {
+				this.externalSqliteWatcher.close();
+			} catch {
+				// Ignore close errors
+			}
+			this.externalSqliteWatcher = null;
+		}
+	}
+
+	async syncExternalSourceWatcher() {
+		this.closeExternalSourceWatcher();
+		if (this.settings.dataSource !== "zotero-sqlite" || !Platform.isDesktopApp) {
+			return;
+		}
+
+		try {
+			const fs = await import("node:fs");
+			const path = await import("node:path");
+			const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(this.settings.zoteroDataDir);
+			if (!fs.existsSync(zoteroDataDir)) return;
+
+			const dbBase = path.basename(dbPath);
+			const walBase = `${dbBase}-wal`;
+			const watcher = fs.watch(zoteroDataDir, (_eventType, fileName) => {
+				if (typeof fileName !== "string") return;
+				if (fileName !== dbBase && fileName !== walBase) return;
+
+				this.scheduleLibraryViewRefresh();
+				if (this.settings.autoImportOnBibChange === true) {
+					this.scheduleAutoImport();
+				}
+				if (this.settings.autoExportLibraryTable === true) {
+					this.scheduleLibraryTableExport();
+				}
+			});
+			watcher.on("error", () => {
+				this.closeExternalSourceWatcher();
+			});
+			this.externalSqliteWatcher = watcher;
+		} catch {
+			// Best-effort directory watching on desktop
+		}
+	}
+
+	getDataSourceLabel(): string {
+		const source = this.settings.dataSource || "bib-json";
+		if (source === "zotero-sqlite") {
+			const target = (this.settings.zoteroDataDir || "").trim() || "~/Zotero/zotero.sqlite";
+			return `Zotero SQLite (${target})`;
+		}
+		if (source === "zotero-local-api") {
+			return `Zotero Local API (${normalizeLocalApiBaseUrl(this.settings.zoteroLocalApiUrl || DEFAULT_ZOTERO_LOCAL_API_URL)})`;
+		}
+		return this.settings.bibPath || "My Library.json";
+	}
+
+	getDataSourceMissingMessage(): string {
+		const source = this.settings.dataSource || "bib-json";
+		if (source === "zotero-sqlite") {
+			if (!Platform.isDesktopApp) {
+				return "Direct Zotero SQLite reading requires the desktop app. Switch Data Source to Better BibTeX JSON on mobile.";
+			}
+			return "Could not read Zotero SQLite database. Please check the Zotero Data Directory setting in Zotero Lib View.";
+		}
+		if (source === "zotero-local-api") {
+			return "Could not connect to Zotero Local API. Ensure Zotero 7+ is running and 'Allow other applications on this computer to communicate with Zotero' is enabled in Settings -> Advanced.";
+		}
+		return "No BetterBibTex JSON file found. Please check the Zotero Lib View settings.";
+	}
+
+	async testCurrentDataSource(): Promise<void> {
+		const data = await this.loadBibData(false);
+		if (data != null) {
+			new Notice(`Connected to ${this.getDataSourceLabel()}: loaded ${data.items.length} reference(s).`);
+			await this.refreshLibraryViews();
+		}
+	}
+
 	async loadBibData(silent = false) {
+		const source = this.settings.dataSource || "bib-json";
+
+		if (source === "zotero-sqlite") {
+			if (!Platform.isDesktopApp) {
+				if (!silent) new Notice(this.getDataSourceMissingMessage());
+				this.discoveredLibraryFields = [];
+				this.discoveredSubFields = {};
+				return undefined;
+			}
+			try {
+				const result = await readZoteroSqliteBibData(this.settings.zoteroDataDir);
+				this.discoveredLibraryFields = discoverLibraryFieldNames(result.data);
+				this.discoveredSubFields = discoverLibrarySubFields(result.data);
+				return result.data;
+			} catch (error) {
+				if (!silent) {
+					const detail = error instanceof Error ? error.message : String(error);
+					new Notice(`Failed to read Zotero SQLite database: ${detail}`);
+				}
+				this.discoveredLibraryFields = [];
+				this.discoveredSubFields = {};
+				return undefined;
+			}
+		}
+
+		if (source === "zotero-local-api") {
+			try {
+				const apiUrl = this.settings.zoteroLocalApiUrl || DEFAULT_ZOTERO_LOCAL_API_URL;
+				// Zotero's local HTTP server drops requests containing an Origin header (which Obsidian's requestUrl attaches),
+				// and binds to IPv4 127.0.0.1 only. On desktop, use node:http/https directly to avoid Origin rejection and IPv6 ::1 mismatches.
+				const httpGet: LocalApiHttpGet = Platform.isDesktopApp
+					? desktopNodeHttpGet
+					: async (url) => {
+						const response = await requestUrl({
+							url,
+							method: "GET",
+							headers: {
+								Accept: "application/json",
+								"Zotero-API-Version": "3",
+							},
+							throw: false,
+						});
+						return {
+							status: response.status,
+							text: response.text,
+							headers: response.headers || {},
+						};
+					};
+				const result = await fetchZoteroLocalApiBibData(apiUrl, httpGet);
+				this.discoveredLibraryFields = discoverLibraryFieldNames(result.data);
+				this.discoveredSubFields = discoverLibrarySubFields(result.data);
+				return result.data;
+			} catch (error) {
+				if (!silent) {
+					const detail = error instanceof Error ? error.message : String(error);
+					new Notice(`Failed to load from Zotero Local API: ${detail}`);
+				}
+				this.discoveredLibraryFields = [];
+				this.discoveredSubFields = {};
+				return undefined;
+			}
+		}
+
 		try {
 			const bibPath = vaultRelativePath(this.settings.bibPath);
 			const exists = await this.app.vault.adapter.exists(bibPath);
@@ -2963,8 +3129,9 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		//Create object with all the collections
 		const exportedCollections = data.collections;
 
-		//identify the ID of the item
-		const selectedID = selectedEntry.itemID;
+		//identify the ID and key of the item
+		const selectedID = selectedEntry.itemID == null ? "" : String(selectedEntry.itemID);
+		const selectedKey = selectedEntry.itemKey == null ? "" : String(selectedEntry.itemKey);
 
 		//Create empty array to store information about the collections of the item
 		let collectionArray: string[] = [];
@@ -2977,7 +3144,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		//identify the number of collections in the data
 		const collectionKeys: string[] = Object.keys(exportedCollections);
 
-		//loop through the collections and search for the ID of the selected reference
+		//loop through the collections and search for the ID or key of the selected reference
 		for (
 			let indexCollection = 0;
 			indexCollection < collectionKeys.length;
@@ -2989,7 +3156,10 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				exportedCollections[collectionKeys[indexCollection]].items;
 			const collectionParent =
 				exportedCollections[collectionKeys[indexCollection]].parent;
-			if (collectionItem.includes(String(selectedID))) {
+			if (
+				(selectedID !== "" && collectionItem.includes(selectedID)) ||
+				(selectedKey !== "" && collectionItem.includes(selectedKey))
+			) {
 				collectionArray.push(collectionName);
 				collectionParentCode.push(collectionParent);
 			}
@@ -3627,9 +3797,10 @@ function getParentCollectionsForLibraryEntry(entry: Reference, data: BibData, di
 
 function getCollectionNamesForLibraryEntry(entry: Reference, data: BibData, divider: string, parentsOnly: boolean): string {
 	const selectedID = entry.itemID == null ? "" : String(entry.itemID);
+	const selectedKey = entry.itemKey == null ? "" : String(entry.itemKey);
 	const exportedCollections = data?.collections;
 	const directCollections = formatLibraryFieldValue(entry.collections, divider);
-	if (selectedID === "" || exportedCollections == null) return parentsOnly ? "" : directCollections;
+	if ((selectedID === "" && selectedKey === "") || exportedCollections == null) return parentsOnly ? "" : directCollections;
 
 	const collections = Object.values(exportedCollections);
 	const collectionsByKey = new Map<string, Collection>();
@@ -3638,7 +3809,12 @@ function getCollectionNamesForLibraryEntry(entry: Reference, data: BibData, divi
 	});
 
 	const matchedCollections = collections
-		.filter((collection: Collection) => Array.isArray(collection?.items) && collection.items.map((item: unknown) => String(item)).includes(selectedID));
+		.filter((collection: Collection) => {
+			if (!Array.isArray(collection?.items)) return false;
+			const normalizedItems = collection.items.map((item: unknown) => String(item));
+			return (selectedID !== "" && normalizedItems.includes(selectedID)) ||
+				(selectedKey !== "" && normalizedItems.includes(selectedKey));
+		});
 
 	const selectedCollections = new Map<string, Collection>();
 	const addCollection = (collection: Collection) => {

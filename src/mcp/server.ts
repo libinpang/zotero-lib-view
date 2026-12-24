@@ -257,7 +257,7 @@ export class ZoteroMcpServer {
 		this.serverVersion = serverVersion;
 	}
 
-	handleMessage(raw: unknown): JsonRpcResponse | null {
+	async handleMessage(raw: unknown): Promise<JsonRpcResponse | null> {
 		if (!isRecord(raw) || raw.jsonrpc !== "2.0" || typeof raw.method !== "string") {
 			return {
 				jsonrpc: "2.0",
@@ -310,11 +310,11 @@ export class ZoteroMcpServer {
 				case "tools/list":
 					return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
 				case "tools/call":
-					return { jsonrpc: "2.0", id, result: this.handleToolCall(params) };
+					return { jsonrpc: "2.0", id, result: await this.handleToolCall(params) };
 				case "resources/list":
 					return { jsonrpc: "2.0", id, result: { resources: RESOURCES } };
 				case "resources/read":
-					return { jsonrpc: "2.0", id, result: this.handleResourceRead(params) };
+					return { jsonrpc: "2.0", id, result: await this.handleResourceRead(params) };
 				default:
 					return {
 						jsonrpc: "2.0",
@@ -332,7 +332,7 @@ export class ZoteroMcpServer {
 		}
 	}
 
-	private handleToolCall(params: Record<string, unknown>): unknown {
+	private async handleToolCall(params: Record<string, unknown>): Promise<unknown> {
 		const name = getOptionalString(params, "name");
 		if (!name) {
 			return formatToolError("Missing tool name");
@@ -342,10 +342,10 @@ export class ZoteroMcpServer {
 		try {
 			switch (name) {
 				case "get_library_overview":
-					return formatToolResult(this.service.getLibraryOverview());
+					return formatToolResult(await this.service.getLibraryOverview());
 
 				case "list_collections_and_tags":
-					return formatToolResult(this.service.listCollectionsAndTags());
+					return formatToolResult(await this.service.listCollectionsAndTags());
 
 				case "search_references": {
 					const sortByRaw = getOptionalString(args, "sortBy");
@@ -357,7 +357,7 @@ export class ZoteroMcpServer {
 							? sortByRaw
 							: undefined;
 					return formatToolResult(
-						this.service.searchReferences({
+						await this.service.searchReferences({
 							query: getOptionalString(args, "query"),
 							tag: getOptionalString(args, "tag"),
 							collection: getOptionalString(args, "collection"),
@@ -375,7 +375,7 @@ export class ZoteroMcpServer {
 
 				case "get_reference_detail": {
 					const citeKey = getRequiredString(args, "citeKey");
-					const detail = this.service.getReferenceDetail(citeKey, {
+					const detail = await this.service.getReferenceDetail(citeKey, {
 						includeNotes: getOptionalBoolean(args, "includeNotes"),
 						maxNoteChars: getOptionalNumber(args, "maxNoteChars"),
 					});
@@ -387,7 +387,7 @@ export class ZoteroMcpServer {
 
 				case "get_literature_note": {
 					const citeKey = getRequiredString(args, "citeKey");
-					const note = this.service.getLiteratureNote(citeKey, {
+					const note = await this.service.getLiteratureNote(citeKey, {
 						offset: getOptionalNumber(args, "offset"),
 						maxChars: getOptionalNumber(args, "maxChars"),
 					});
@@ -402,7 +402,7 @@ export class ZoteroMcpServer {
 				case "search_literature_notes": {
 					const query = getRequiredString(args, "query");
 					return formatToolResult(
-						this.service.searchLiteratureNotes(query, {
+						await this.service.searchLiteratureNotes(query, {
 							limit: getOptionalNumber(args, "limit"),
 							maxSnippetsPerNote: getOptionalNumber(args, "maxSnippetsPerNote"),
 						}),
@@ -418,7 +418,7 @@ export class ZoteroMcpServer {
 		}
 	}
 
-	private handleResourceRead(params: Record<string, unknown>): unknown {
+	private async handleResourceRead(params: Record<string, unknown>): Promise<unknown> {
 		const uri = getRequiredString(params, "uri");
 		if (uri === "zotero://library/overview") {
 			return {
@@ -426,13 +426,13 @@ export class ZoteroMcpServer {
 					{
 						uri,
 						mimeType: "application/json",
-						text: JSON.stringify(this.service.getLibraryOverview(), null, 2),
+						text: JSON.stringify(await this.service.getLibraryOverview(), null, 2),
 					},
 				],
 			};
 		}
 		if (uri === "zotero://library/collections") {
-			const { collections } = this.service.listCollectionsAndTags();
+			const { collections } = await this.service.listCollectionsAndTags();
 			return {
 				contents: [
 					{
@@ -444,7 +444,7 @@ export class ZoteroMcpServer {
 			};
 		}
 		if (uri === "zotero://library/tags") {
-			const { tags } = this.service.listCollectionsAndTags();
+			const { tags } = await this.service.listCollectionsAndTags();
 			return {
 				contents: [
 					{
@@ -477,6 +477,8 @@ export function attachStdioTransport(
 		}
 	};
 
+	let pendingChain: Promise<void> = Promise.resolve();
+
 	const processJsonText = (text: string): void => {
 		const trimmed = text.trim();
 		if (!trimmed) return;
@@ -491,10 +493,21 @@ export function attachStdioTransport(
 			});
 			return;
 		}
-		const response = server.handleMessage(parsed);
-		if (response !== null) {
-			writeResponse(response);
-		}
+		pendingChain = pendingChain
+			.then(async () => {
+				const response = await server.handleMessage(parsed);
+				if (response !== null) {
+					writeResponse(response);
+				}
+			})
+			.catch((error: unknown) => {
+				const message = error instanceof Error ? error.message : String(error);
+				writeResponse({
+					jsonrpc: "2.0",
+					id: null,
+					error: { code: -32603, message },
+				});
+			});
 	};
 
 	const drainBuffer = (): void => {

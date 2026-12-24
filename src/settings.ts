@@ -16,10 +16,13 @@ export class SettingTab extends PluginSettingTab {
         this.plugin = plugin;
     }
 
-    // Native controls persist existing keys; changing the JSON source also refreshes field discovery.
+    // Native controls persist existing keys; changing the source also refreshes field discovery and watchers.
     async setControlValue(key: string, value: unknown): Promise<void> {
         await super.setControlValue(key, value);
-        if (key === "bibPath") {
+        if (key === "bibPath" || key === "dataSource" || key === "zoteroDataDir" || key === "zoteroLocalApiUrl") {
+            if (typeof this.plugin.syncExternalSourceWatcher === "function") {
+                await this.plugin.syncExternalSourceWatcher();
+            }
             await this.plugin.refreshDiscoveredLibraryFields(true);
             await this.plugin.refreshLibraryViews();
         }
@@ -65,8 +68,22 @@ export class SettingTab extends PluginSettingTab {
                 heading: "Import Library",
                 items: [
                     {
+                        name: "Data Source",
+                        desc: "Choose how Zotero Lib View reads your library: Better BibTeX JSON file in your vault (works on desktop & mobile), direct Zotero SQLite database (desktop, works offline without Zotero running), or Zotero 7+ built-in Local API (desktop, live HTTP without SQLite locking).",
+                        control: {
+                            type: "dropdown",
+                            key: "dataSource",
+                            options: {
+                                "bib-json": "Better BibTeX JSON (vault file)",
+                                "zotero-sqlite": "Zotero SQLite database (direct, desktop)",
+                                "zotero-local-api": "Zotero Local API (Zotero 7+, desktop)",
+                            },
+                        },
+                    },
+                    {
                         name: "BetterBibTex Json File",
                         desc: "Add relative path from the vault folder to the *BetterBibTex Json* file to be imported. For instance, add `library.json` if the file (library.json) is in the root folder. Instead, if the file is in a subfolder, specify first the subfolder followed by the name of the file (e.g. 'zotero/library.json' if the json file is located in a subfolder of your vault called 'zotero') ",
+                        visible: () => ((this.plugin.settings.dataSource || "bib-json") === "bib-json"),
                         control: {
                             type: "file",
                             key: "bibPath",
@@ -75,11 +92,43 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "Auto Import on Json Change",
-                        desc: "Automatically update related notes when the BetterBibTex JSON file changes.",
+                        name: "Zotero Data Directory or SQLite Path",
+                        desc: "Desktop only. Path to your Zotero data directory (e.g. ~/Zotero) or directly to zotero.sqlite. Leave blank to auto-detect ~/Zotero. The plugin copies zotero.sqlite (and WAL sidecars) to a temporary location before reading so Zotero is never locked or modified.",
+                        visible: () => (this.plugin.settings.dataSource === "zotero-sqlite"),
+                        control: {
+                            type: "text",
+                            key: "zoteroDataDir",
+                            placeholder: "~/Zotero (leave blank to auto-detect)",
+                        },
+                    },
+                    {
+                        name: "Zotero Local API URL",
+                        desc: "Desktop only. Base URL for Zotero 7+ Local API (default: http://127.0.0.1:23119). Requires Zotero to be running with Settings -> Advanced -> 'Allow other applications on this computer to communicate with Zotero' enabled.",
+                        visible: () => (this.plugin.settings.dataSource === "zotero-local-api"),
+                        control: {
+                            type: "text",
+                            key: "zoteroLocalApiUrl",
+                            placeholder: "http://127.0.0.1:23119",
+                        },
+                    },
+                    {
+                        name: "Auto Import on Library Change",
+                        desc: "Automatically update related notes when the BetterBibTex JSON file or Zotero SQLite database changes.",
                         control: {
                             type: "toggle",
                             key: "autoImportOnBibChange",
+                        },
+                    },
+                    {
+                        name: "Verify Data Source",
+                        desc: "Test reading your library from the currently selected data source and refresh the Library View.",
+                        render: setting => {
+                            setting.addButton(button => button
+                                .setButtonText("Test Connection")
+                                .setCta()
+                                .onClick(() => {
+                                    this.plugin.runTask(this.plugin.testCurrentDataSource());
+                                }));
                         },
                     },
                 ],
@@ -107,7 +156,7 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "MCP Server (stdio / Node CLI)",
-                        desc: "Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library and Obsidian literature notes without opening Obsidian. Exposes tools: get_library_overview, list_collections_and_tags, search_references, get_reference_detail, get_literature_note, search_literature_notes. Auto-reloads when the JSON changes. Optional CLI flags: --vault, --bib, --export-path, --export-title.",
+                        desc: "Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library and Obsidian literature notes without opening Obsidian. Automatically uses your selected Data Source (BBT JSON, Zotero SQLite, or Zotero Local API) from data.json. Exposes tools: get_library_overview, list_collections_and_tags, search_references, get_reference_detail, get_literature_note, search_literature_notes. Optional CLI flags: --vault, --source, --bib, --zotero-dir, --local-api-url, --export-path, --export-title.",
                         render: setting => {
                             const serverPath = this.resolveMcpServerScriptPath();
                             const mcpConfigJson = JSON.stringify(

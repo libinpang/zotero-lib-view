@@ -2,7 +2,18 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import TurndownService from "turndown";
 import { parseBibData } from "../bib-data";
-import type { BibData, Collection, Creator, Reference } from "../types";
+import {
+	fetchZoteroLocalApiBibData,
+	fetchZoteroLocalApiVersion,
+	nodeFetchHttpGet,
+	normalizeLocalApiBaseUrl,
+} from "../sources/zotero-local-api";
+import {
+	getSqliteSourceFingerprint,
+	readZoteroSqliteBibData,
+	resolveSqliteDatabasePaths,
+} from "../sources/zotero-sqlite";
+import type { BibData, Collection, Creator, Reference, ZoteroDataSource } from "../types";
 import type { McpRuntimeConfig } from "./config";
 
 export interface IndexedReference {
@@ -156,6 +167,8 @@ export interface TagInfo {
 }
 
 export interface LibraryOverview {
+	dataSource: ZoteroDataSource;
+	sourceLabel: string;
 	bibPath: string;
 	vaultPath: string;
 	exportPath: string;
@@ -322,8 +335,8 @@ function clamp(value: number, min: number, max: number): number {
 export class ZoteroLibraryService {
 	private readonly config: McpRuntimeConfig;
 	private readonly turndown: TurndownService;
-	private cachedBibMtimeMs = -1;
-	private cachedBibSize = -1;
+	private cachedSourceFingerprint = "";
+	private cachedSourceLabel = "";
 	private cachedBibLastModified = "";
 	private cachedData: BibData | null = null;
 	private cachedEntries: IndexedReference[] = [];
@@ -341,25 +354,7 @@ export class ZoteroLibraryService {
 		return this.config;
 	}
 
-	private ensureLoaded(): void {
-		if (!fs.existsSync(this.config.bibPath)) {
-			throw new Error(
-				`Better BibTeX JSON file not found at "${this.config.bibPath}". ` +
-				`Pass --bib <path> or --vault <path> (or set ZOTERO_LIB_BIB / ZOTERO_LIB_VAULT).`,
-			);
-		}
-
-		const stat = fs.statSync(this.config.bibPath);
-		if (
-			this.cachedData !== null &&
-			stat.mtimeMs === this.cachedBibMtimeMs &&
-			stat.size === this.cachedBibSize
-		) {
-			return;
-		}
-
-		const rawJson = fs.readFileSync(this.config.bibPath, "utf8");
-		const data = parseBibData(rawJson);
+	private indexBibData(data: BibData): void {
 		const { byItemKey, byKey } = buildCollectionMaps(data);
 
 		const existingNotesByBaseName = new Map<string, string>();
@@ -383,7 +378,13 @@ export class ZoteroLibraryService {
 			const abstractText = asString(item["abstractNote"]);
 			const doi = asString(item["DOI"]) || asString(item["doi"]);
 
-			const itemCollections = byItemKey.get(item.itemKey) || [];
+			const itemCollectionsByKey = item.itemKey ? byItemKey.get(item.itemKey) || [] : [];
+			const itemCollectionsById = item.itemID !== undefined && item.itemID !== null ? byItemKey.get(String(item.itemID)) || [] : [];
+			const itemCollectionsMap = new Map<string, Collection>();
+			for (const col of [...itemCollectionsByKey, ...itemCollectionsById]) {
+				itemCollectionsMap.set(col.key, col);
+			}
+			const itemCollections = Array.from(itemCollectionsMap.values());
 			const collections = [...new Set(itemCollections.map(c => c.name).filter(Boolean))];
 			const parentCollections = [
 				...new Set(
@@ -473,8 +474,59 @@ export class ZoteroLibraryService {
 		this.cachedData = data;
 		this.cachedEntries = entries;
 		this.cachedByCiteKey = byCiteKey;
-		this.cachedBibMtimeMs = stat.mtimeMs;
-		this.cachedBibSize = stat.size;
+	}
+
+	private async ensureLoaded(): Promise<void> {
+		if (this.config.dataSource === "zotero-sqlite") {
+			const { dbPath } = await resolveSqliteDatabasePaths(this.config.zoteroDataDir);
+			const { fingerprint, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);
+			if (this.cachedData !== null && fingerprint === this.cachedSourceFingerprint) {
+				return;
+			}
+			const result = await readZoteroSqliteBibData(this.config.zoteroDataDir);
+			this.indexBibData(result.data);
+			this.cachedSourceFingerprint = result.fingerprint;
+			this.cachedSourceLabel = result.dbPath;
+			this.cachedBibLastModified = result.lastModifiedIso || lastModifiedIso;
+			return;
+		}
+
+		if (this.config.dataSource === "zotero-local-api") {
+			const baseUrl = normalizeLocalApiBaseUrl(this.config.zoteroLocalApiUrl);
+			if (this.cachedData !== null && this.cachedSourceFingerprint) {
+				const version = await fetchZoteroLocalApiVersion(baseUrl, nodeFetchHttpGet);
+				if (version && `api:${baseUrl}:${version}` === this.cachedSourceFingerprint) {
+					return;
+				}
+			}
+			const result = await fetchZoteroLocalApiBibData(baseUrl, nodeFetchHttpGet);
+			this.indexBibData(result.data);
+			this.cachedSourceFingerprint = result.libraryVersion
+				? `api:${result.baseUrl}:${result.libraryVersion}`
+				: "";
+			this.cachedSourceLabel = result.baseUrl;
+			this.cachedBibLastModified = new Date().toISOString();
+			return;
+		}
+
+		if (!fs.existsSync(this.config.bibPath)) {
+			throw new Error(
+				`Better BibTeX JSON file not found at "${this.config.bibPath}". ` +
+				`Pass --bib <path> or --vault <path> (or switch --source to zotero-sqlite / zotero-local-api).`,
+			);
+		}
+
+		const stat = fs.statSync(this.config.bibPath);
+		const fingerprint = `json:${stat.mtimeMs}:${stat.size}`;
+		if (this.cachedData !== null && fingerprint === this.cachedSourceFingerprint) {
+			return;
+		}
+
+		const rawJson = fs.readFileSync(this.config.bibPath, "utf8");
+		const data = parseBibData(rawJson);
+		this.indexBibData(data);
+		this.cachedSourceFingerprint = fingerprint;
+		this.cachedSourceLabel = toPosixRelative(this.config.vaultPath, this.config.bibPath);
 		this.cachedBibLastModified = stat.mtime.toISOString();
 	}
 
@@ -498,9 +550,9 @@ export class ZoteroLibraryService {
 		};
 	}
 
-	getLibraryOverview(): LibraryOverview {
-		this.ensureLoaded();
-		const { collections, tags } = this.listCollectionsAndTags();
+	async getLibraryOverview(): Promise<LibraryOverview> {
+		await this.ensureLoaded();
+		const { collections, tags } = await this.listCollectionsAndTags();
 
 		let minYear: number | null = null;
 		let maxYear: number | null = null;
@@ -524,6 +576,8 @@ export class ZoteroLibraryService {
 			.sort((a, b) => b.count - a.count || a.itemType.localeCompare(b.itemType));
 
 		return {
+			dataSource: this.config.dataSource,
+			sourceLabel: this.cachedSourceLabel || toPosixRelative(this.config.vaultPath, this.config.bibPath),
 			bibPath: toPosixRelative(this.config.vaultPath, this.config.bibPath),
 			vaultPath: this.config.vaultPath,
 			exportPath: toPosixRelative(this.config.vaultPath, this.config.exportPath),
@@ -538,8 +592,8 @@ export class ZoteroLibraryService {
 		};
 	}
 
-	listCollectionsAndTags(): { collections: CollectionInfo[]; tags: TagInfo[] } {
-		this.ensureLoaded();
+	async listCollectionsAndTags(): Promise<{ collections: CollectionInfo[]; tags: TagInfo[] }> {
+		await this.ensureLoaded();
 		const data = this.cachedData;
 		const byKey = new Map<string, Collection>();
 		if (data) {
@@ -574,8 +628,8 @@ export class ZoteroLibraryService {
 		return { collections, tags };
 	}
 
-	searchReferences(options: SearchReferencesOptions = {}): SearchReferencesResult {
-		this.ensureLoaded();
+	async searchReferences(options: SearchReferencesOptions = {}): Promise<SearchReferencesResult> {
+		await this.ensureLoaded();
 
 		const queryTokens = (options.query || "")
 			.toLowerCase()
@@ -679,8 +733,8 @@ export class ZoteroLibraryService {
 		};
 	}
 
-	getReferenceDetail(citeKey: string, options: ReferenceDetailOptions = {}): ReferenceDetail | null {
-		this.ensureLoaded();
+	async getReferenceDetail(citeKey: string, options: ReferenceDetailOptions = {}): Promise<ReferenceDetail | null> {
+		await this.ensureLoaded();
 		const normalizedKey = citeKey.trim().replace(/^@/, "").toLowerCase();
 		const entry = this.cachedByCiteKey.get(normalizedKey);
 		if (!entry) return null;
@@ -737,11 +791,11 @@ export class ZoteroLibraryService {
 		};
 	}
 
-	getLiteratureNote(
+	async getLiteratureNote(
 		citeKey: string,
 		options: { offset?: number; maxChars?: number } = {},
-	): LiteratureNoteResult | null {
-		this.ensureLoaded();
+	): Promise<LiteratureNoteResult | null> {
+		await this.ensureLoaded();
 		const normalizedKey = citeKey.trim().replace(/^@/, "").toLowerCase();
 		const entry = this.cachedByCiteKey.get(normalizedKey);
 		if (!entry || !entry.noteAbsolutePath || !entry.noteRelativePath) {
@@ -768,11 +822,11 @@ export class ZoteroLibraryService {
 		};
 	}
 
-	searchLiteratureNotes(
+	async searchLiteratureNotes(
 		query: string,
 		options: { limit?: number; maxSnippetsPerNote?: number } = {},
-	): SearchLiteratureNotesResult {
-		this.ensureLoaded();
+	): Promise<SearchLiteratureNotesResult> {
+		await this.ensureLoaded();
 		const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
 		if (tokens.length === 0) {
 			return { query, totalMatches: 0, returned: 0, hits: [] };

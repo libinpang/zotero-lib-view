@@ -12,7 +12,7 @@ export const mcpBuildOptions = {
 	entryPoints: ["src/mcp/cli.ts"],
 	bundle: true,
 	platform: "node",
-	external: [...builtinModules, ...builtinModules.map(name => `node:${name}`)],
+	external: ["node:sqlite", ...builtinModules, ...builtinModules.map(name => `node:${name}`)],
 	format: "cjs",
 	target: "node20",
 	treeShaking: true,

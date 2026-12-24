@@ -1,10 +1,15 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isRecord } from "../bib-data";
+import { DEFAULT_ZOTERO_LOCAL_API_URL } from "../constants";
+import type { ZoteroDataSource } from "../types";
 
 export interface McpRuntimeConfig {
+	dataSource: ZoteroDataSource;
 	vaultPath: string;
 	bibPath: string;
+	zoteroDataDir: string;
+	zoteroLocalApiUrl: string;
 	exportPath: string;
 	exportTitle: string;
 	multipleFieldsDivider: string;
@@ -13,8 +18,11 @@ export interface McpRuntimeConfig {
 }
 
 export interface ParsedCliArgs {
+	source?: string;
 	vault?: string;
 	bib?: string;
+	zoteroDir?: string;
+	localApiUrl?: string;
 	exportPath?: string;
 	exportTitle?: string;
 	config?: string;
@@ -53,7 +61,11 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
 			return argv[i];
 		};
 
-		if (arg === "--vault") {
+		if (arg === "--source") {
+			result.source = nextValue();
+		} else if (arg.startsWith("--source=")) {
+			result.source = arg.slice("--source=".length);
+		} else if (arg === "--vault") {
 			result.vault = nextValue();
 		} else if (arg.startsWith("--vault=")) {
 			result.vault = arg.slice("--vault=".length);
@@ -61,6 +73,14 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
 			result.bib = nextValue();
 		} else if (arg.startsWith("--bib=")) {
 			result.bib = arg.slice("--bib=".length);
+		} else if (arg === "--zotero-dir") {
+			result.zoteroDir = nextValue();
+		} else if (arg.startsWith("--zotero-dir=")) {
+			result.zoteroDir = arg.slice("--zotero-dir=".length);
+		} else if (arg === "--local-api-url") {
+			result.localApiUrl = nextValue();
+		} else if (arg.startsWith("--local-api-url=")) {
+			result.localApiUrl = arg.slice("--local-api-url=".length);
 		} else if (arg === "--export-path") {
 			result.exportPath = nextValue();
 		} else if (arg.startsWith("--export-path=")) {
@@ -142,11 +162,39 @@ export function resolveRuntimeConfig(options: {
 		}
 	}
 
+	const explicitSource = args.source ?? env.ZOTERO_LIB_SOURCE;
+	const explicitBib = args.bib ?? env.ZOTERO_LIB_BIB;
+	const explicitZoteroDir = args.zoteroDir ?? env.ZOTERO_LIB_ZOTERO_DIR;
+	const explicitLocalApiUrl = args.localApiUrl ?? env.ZOTERO_LIB_LOCAL_API_URL;
+	const fileSource = readOptionalString(fileConfig, "dataSource");
+
+	const rawSource =
+		explicitSource ??
+		(explicitZoteroDir ? "zotero-sqlite" : undefined) ??
+		(explicitLocalApiUrl ? "zotero-local-api" : undefined) ??
+		(explicitBib ? "bib-json" : undefined) ??
+		fileSource ??
+		"bib-json";
+
+	if (rawSource !== "bib-json" && rawSource !== "zotero-sqlite" && rawSource !== "zotero-local-api") {
+		throw new Error(`Invalid data source "${rawSource}". Expected one of: bib-json, zotero-sqlite, zotero-local-api.`);
+	}
+	const dataSource: ZoteroDataSource = rawSource;
+
 	const rawBibPath =
-		args.bib ??
-		env.ZOTERO_LIB_BIB ??
+		explicitBib ??
 		readOptionalString(fileConfig, "bibPath") ??
 		DEFAULT_BIB_PATH;
+
+	const zoteroDataDir =
+		explicitZoteroDir ??
+		readOptionalString(fileConfig, "zoteroDataDir") ??
+		"";
+
+	const zoteroLocalApiUrl =
+		explicitLocalApiUrl ??
+		readOptionalString(fileConfig, "zoteroLocalApiUrl") ??
+		DEFAULT_ZOTERO_LOCAL_API_URL;
 
 	const rawExportPath =
 		args.exportPath ??
@@ -167,8 +215,11 @@ export function resolveRuntimeConfig(options: {
 		readOptionalString(fileConfig, "nameFormat") ?? DEFAULT_NAME_FORMAT;
 
 	return {
+		dataSource,
 		vaultPath,
 		bibPath: resolveMaybeRelative(vaultPath, rawBibPath),
+		zoteroDataDir,
+		zoteroLocalApiUrl,
 		exportPath: resolveMaybeRelative(vaultPath, rawExportPath),
 		exportTitle,
 		multipleFieldsDivider,
@@ -185,8 +236,11 @@ export function formatCliHelp(): string {
 		"  node mcp-server.cjs [options]",
 		"",
 		"Options:",
+		"  --source <mode>        Data source: bib-json, zotero-sqlite, or zotero-local-api (defaults to data.json dataSource)",
 		"  --vault <path>         Path to the Obsidian vault root (auto-detected when run inside .obsidian/plugins/zotero-lib-view)",
 		"  --bib <path>           Path to Better BibTeX JSON (absolute or relative to vault; defaults to data.json bibPath)",
+		"  --zotero-dir <path>    Path to Zotero data directory or zotero.sqlite (defaults to data.json zoteroDataDir or ~/Zotero)",
+		"  --local-api-url <url>  Zotero 7+ Local API base URL (defaults to http://127.0.0.1:23119)",
 		"  --export-path <path>   Folder containing Obsidian literature notes (defaults to data.json exportPath)",
 		"  --export-title <tpl>   Literature note title template (defaults to data.json exportTitle, e.g. @{{citeKey}})",
 		"  --config <path>        Explicit path to plugin data.json",
@@ -194,6 +248,6 @@ export function formatCliHelp(): string {
 		"  -h, --help             Show this help message",
 		"",
 		"Environment variables:",
-		"  ZOTERO_LIB_VAULT, ZOTERO_LIB_BIB, ZOTERO_LIB_EXPORT_PATH, ZOTERO_LIB_EXPORT_TITLE, ZOTERO_LIB_CONFIG",
+		"  ZOTERO_LIB_SOURCE, ZOTERO_LIB_VAULT, ZOTERO_LIB_BIB, ZOTERO_LIB_ZOTERO_DIR, ZOTERO_LIB_LOCAL_API_URL, ZOTERO_LIB_EXPORT_PATH, ZOTERO_LIB_EXPORT_TITLE, ZOTERO_LIB_CONFIG",
 	].join("\n");
 }

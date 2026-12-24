@@ -110,8 +110,13 @@ export const BUILT_IN_LIBRARY_COLUMNS = ["Obsidian Notes", "Year", "Type", "Titl
 export const DEFAULT_LIBRARY_VIEW_COLUMNS = ["Obsidian Notes", "Year", "Title", "Publication", "Tags", "Added", "Action|Actions"];
 export const EXCLUDED_DYNAMIC_LIBRARY_FIELDS = new Set(["citationKey", "date", "itemType", "title", "creators", "publicationTitle", "tags", "dateAdded", "url", "select", "uri"]);
 
+export const DEFAULT_ZOTERO_LOCAL_API_URL = "http://127.0.0.1:23119";
+
 export const DEFAULT_SETTINGS: ZoteroLibrarySettings = {
+	dataSource: "bib-json",
 	bibPath: "",
+	zoteroDataDir: "",
+	zoteroLocalApiUrl: DEFAULT_ZOTERO_LOCAL_API_URL,
 	autoImportOnBibChange: false,
 	libraryTablePath: "Zotero Library Table.md",
 	autoExportLibraryTable: false,

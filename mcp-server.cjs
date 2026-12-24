@@ -4943,21 +4943,21 @@ var require_NodeIterator = __commonJS({
 var require_URL = __commonJS({
   "node_modules/@mixmark-io/domino/lib/URL.js"(exports2, module2) {
     "use strict";
-    module2.exports = URL;
-    function URL(url) {
-      if (!url) return Object.create(URL.prototype);
+    module2.exports = URL2;
+    function URL2(url) {
+      if (!url) return Object.create(URL2.prototype);
       this.url = url.replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, "");
-      var match = URL.pattern.exec(this.url);
+      var match = URL2.pattern.exec(this.url);
       if (match) {
         if (match[2]) this.scheme = match[2];
         if (match[4]) {
-          var userinfo = match[4].match(URL.userinfoPattern);
+          var userinfo = match[4].match(URL2.userinfoPattern);
           if (userinfo) {
             this.username = userinfo[1];
             this.password = userinfo[3];
             match[4] = match[4].substring(userinfo[0].length);
           }
-          if (match[4].match(URL.portPattern)) {
+          if (match[4].match(URL2.portPattern)) {
             var pos = match[4].lastIndexOf(":");
             this.host = match[4].substring(0, pos);
             this.port = match[4].substring(pos + 1);
@@ -4970,27 +4970,27 @@ var require_URL = __commonJS({
         if (match[8]) this.fragment = match[9];
       }
     }
-    URL.pattern = /^(([^:\/?#]+):)?(\/\/([^\/?#]*))?([^?#]*)(\?([^#]*))?(#(.*))?$/;
-    URL.userinfoPattern = /^([^@:]*)(:([^@]*))?@/;
-    URL.portPattern = /:\d+$/;
-    URL.authorityPattern = /^[^:\/?#]+:\/\//;
-    URL.hierarchyPattern = /^[^:\/?#]+:\//;
-    URL.percentEncode = function percentEncode(s) {
+    URL2.pattern = /^(([^:\/?#]+):)?(\/\/([^\/?#]*))?([^?#]*)(\?([^#]*))?(#(.*))?$/;
+    URL2.userinfoPattern = /^([^@:]*)(:([^@]*))?@/;
+    URL2.portPattern = /:\d+$/;
+    URL2.authorityPattern = /^[^:\/?#]+:\/\//;
+    URL2.hierarchyPattern = /^[^:\/?#]+:\//;
+    URL2.percentEncode = function percentEncode(s) {
       var c = s.charCodeAt(0);
       if (c < 256) return "%" + c.toString(16);
       else throw Error("can't percent-encode codepoints > 255 yet");
     };
-    URL.prototype = {
-      constructor: URL,
+    URL2.prototype = {
+      constructor: URL2,
       // XXX: not sure if this is the precise definition of absolute
       isAbsolute: function() {
         return !!this.scheme;
       },
       isAuthorityBased: function() {
-        return URL.authorityPattern.test(this.url);
+        return URL2.authorityPattern.test(this.url);
       },
       isHierarchical: function() {
-        return URL.hierarchyPattern.test(this.url);
+        return URL2.hierarchyPattern.test(this.url);
       },
       toString: function() {
         var s = "";
@@ -5018,8 +5018,8 @@ var require_URL = __commonJS({
       // and https://url.spec.whatwg.org/#constructors
       resolve: function(relative2) {
         var base = this;
-        var r = new URL(relative2);
-        var t = new URL();
+        var r = new URL2(relative2);
+        var t = new URL2();
         if (r.scheme !== void 0) {
           t.scheme = r.scheme;
           t.username = r.username;
@@ -5391,13 +5391,13 @@ var require_CSSStyleDeclaration = __commonJS({
 var require_URLUtils = __commonJS({
   "node_modules/@mixmark-io/domino/lib/URLUtils.js"(exports2, module2) {
     "use strict";
-    var URL = require_URL();
+    var URL2 = require_URL();
     module2.exports = URLUtils;
     function URLUtils() {
     }
     URLUtils.prototype = Object.create(Object.prototype, {
       _url: { get: function() {
-        return new URL(this.href);
+        return new URL2(this.href);
       } },
       protocol: {
         get: function() {
@@ -5407,10 +5407,10 @@ var require_URLUtils = __commonJS({
         },
         set: function(v) {
           var output = this.href;
-          var url = new URL(output);
+          var url = new URL2(output);
           if (url.isAbsolute()) {
             v = v.replace(/:+$/, "");
-            v = v.replace(/[^-+\.a-zA-Z0-9]/g, URL.percentEncode);
+            v = v.replace(/[^-+\.a-zA-Z0-9]/g, URL2.percentEncode);
             if (v.length > 0) {
               url.scheme = v;
               output = url.toString();
@@ -5429,9 +5429,9 @@ var require_URLUtils = __commonJS({
         },
         set: function(v) {
           var output = this.href;
-          var url = new URL(output);
+          var url = new URL2(output);
           if (url.isAbsolute() && url.isAuthorityBased()) {
-            v = v.replace(/[^-+\._~!$&'()*,;:=a-zA-Z0-9]/g, URL.percentEncode);
+            v = v.replace(/[^-+\._~!$&'()*,;:=a-zA-Z0-9]/g, URL2.percentEncode);
             if (v.length > 0) {
               url.host = v;
               delete url.port;
@@ -5451,10 +5451,10 @@ var require_URLUtils = __commonJS({
         },
         set: function(v) {
           var output = this.href;
-          var url = new URL(output);
+          var url = new URL2(output);
           if (url.isAbsolute() && url.isAuthorityBased()) {
             v = v.replace(/^\/+/, "");
-            v = v.replace(/[^-+\._~!$&'()*,;:=a-zA-Z0-9]/g, URL.percentEncode);
+            v = v.replace(/[^-+\._~!$&'()*,;:=a-zA-Z0-9]/g, URL2.percentEncode);
             if (v.length > 0) {
               url.host = v;
               output = url.toString();
@@ -5473,7 +5473,7 @@ var require_URLUtils = __commonJS({
         },
         set: function(v) {
           var output = this.href;
-          var url = new URL(output);
+          var url = new URL2(output);
           if (url.isAbsolute() && url.isAuthorityBased()) {
             v = "" + v;
             v = v.replace(/[^0-9].*$/, "");
@@ -5497,11 +5497,11 @@ var require_URLUtils = __commonJS({
         },
         set: function(v) {
           var output = this.href;
-          var url = new URL(output);
+          var url = new URL2(output);
           if (url.isAbsolute() && url.isHierarchical()) {
             if (v.charAt(0) !== "/")
               v = "/" + v;
-            v = v.replace(/[^-+\._~!$&'()*,;:=@\/a-zA-Z0-9]/g, URL.percentEncode);
+            v = v.replace(/[^-+\._~!$&'()*,;:=@\/a-zA-Z0-9]/g, URL2.percentEncode);
             url.path = v;
             output = url.toString();
           }
@@ -5518,10 +5518,10 @@ var require_URLUtils = __commonJS({
         },
         set: function(v) {
           var output = this.href;
-          var url = new URL(output);
+          var url = new URL2(output);
           if (url.isAbsolute() && url.isHierarchical()) {
             if (v.charAt(0) === "?") v = v.substring(1);
-            v = v.replace(/[^-+\._~!$&'()*,;:=@\/?a-zA-Z0-9]/g, URL.percentEncode);
+            v = v.replace(/[^-+\._~!$&'()*,;:=@\/?a-zA-Z0-9]/g, URL2.percentEncode);
             url.query = v;
             output = url.toString();
           }
@@ -5539,9 +5539,9 @@ var require_URLUtils = __commonJS({
         },
         set: function(v) {
           var output = this.href;
-          var url = new URL(output);
+          var url = new URL2(output);
           if (v.charAt(0) === "#") v = v.substring(1);
-          v = v.replace(/[^-+\._~!$&'()*,;:=@\/?a-zA-Z0-9]/g, URL.percentEncode);
+          v = v.replace(/[^-+\._~!$&'()*,;:=@\/?a-zA-Z0-9]/g, URL2.percentEncode);
           url.fragment = v;
           output = url.toString();
           this.href = output;
@@ -5554,9 +5554,9 @@ var require_URLUtils = __commonJS({
         },
         set: function(v) {
           var output = this.href;
-          var url = new URL(output);
+          var url = new URL2(output);
           if (url.isAbsolute()) {
-            v = v.replace(/[\x00-\x1F\x7F-\uFFFF "#<>?`\/@\\:]/g, URL.percentEncode);
+            v = v.replace(/[\x00-\x1F\x7F-\uFFFF "#<>?`\/@\\:]/g, URL2.percentEncode);
             url.username = v;
             output = url.toString();
           }
@@ -5570,12 +5570,12 @@ var require_URLUtils = __commonJS({
         },
         set: function(v) {
           var output = this.href;
-          var url = new URL(output);
+          var url = new URL2(output);
           if (url.isAbsolute()) {
             if (v === "") {
               url.password = null;
             } else {
-              v = v.replace(/[\x00-\x1F\x7F-\uFFFF "#<>?`\/@\\]/g, URL.percentEncode);
+              v = v.replace(/[\x00-\x1F\x7F-\uFFFF "#<>?`\/@\\]/g, URL2.percentEncode);
               url.password = v;
             }
             output = url.toString();
@@ -5717,7 +5717,7 @@ var require_htmlelts = __commonJS({
     function define(spec) {
       return defineElement(spec, HTMLElement, htmlElements, htmlNameToImpl);
     }
-    function URL(attr) {
+    function URL2(attr) {
       return {
         get: function() {
           var v = this._getattr(attr);
@@ -5960,7 +5960,7 @@ var require_htmlelts = __commonJS({
         } }
       },
       attributes: {
-        href: URL,
+        href: URL2,
         ping: String,
         download: String,
         target: String,
@@ -5990,7 +5990,7 @@ var require_htmlelts = __commonJS({
         download: String,
         rel: String,
         media: String,
-        href: URL,
+        href: URL2,
         hreflang: String,
         type: String,
         shape: String,
@@ -6082,7 +6082,7 @@ var require_htmlelts = __commonJS({
         autofocus: Boolean,
         type: { type: ["submit", "reset", "button", "menu"], missing: "submit" },
         formTarget: String,
-        formAction: URL,
+        formAction: URL2,
         formNoValidate: Boolean,
         formMethod: { type: ["get", "post", "dialog"], invalid: "get", missing: "" },
         formEnctype: { type: ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"], invalid: "application/x-www-form-urlencoded", missing: "" }
@@ -6144,7 +6144,7 @@ var require_htmlelts = __commonJS({
         HTMLElement.call(this, doc, localName, prefix);
       },
       attributes: {
-        src: URL,
+        src: URL2,
         type: String,
         width: String,
         height: String,
@@ -6224,7 +6224,7 @@ var require_htmlelts = __commonJS({
         HTMLElement.call(this, doc, localName, prefix);
       },
       attributes: {
-        xmlns: URL,
+        xmlns: URL2,
         // Obsolete
         version: String
       }
@@ -6236,7 +6236,7 @@ var require_htmlelts = __commonJS({
         HTMLElement.call(this, doc, localName, prefix);
       },
       attributes: {
-        src: URL,
+        src: URL2,
         srcdoc: String,
         name: String,
         width: String,
@@ -6253,7 +6253,7 @@ var require_htmlelts = __commonJS({
         align: String,
         scrolling: String,
         frameBorder: String,
-        longDesc: URL,
+        longDesc: URL2,
         marginHeight: { type: String, treatNullAsEmptyString: true },
         marginWidth: { type: String, treatNullAsEmptyString: true }
       }
@@ -6266,7 +6266,7 @@ var require_htmlelts = __commonJS({
       },
       attributes: {
         alt: String,
-        src: URL,
+        src: URL2,
         srcset: String,
         crossOrigin: CORS,
         useMap: String,
@@ -6278,11 +6278,11 @@ var require_htmlelts = __commonJS({
         loading: { type: ["eager", "lazy"], missing: "" },
         // Obsolete:
         name: String,
-        lowsrc: URL,
+        lowsrc: URL2,
         align: String,
         hspace: { type: "unsigned long", default: 0 },
         vspace: { type: "unsigned long", default: 0 },
-        longDesc: URL,
+        longDesc: URL2,
         border: { type: String, treatNullAsEmptyString: true }
       }
     });
@@ -6324,7 +6324,7 @@ var require_htmlelts = __commonJS({
         readOnly: Boolean,
         checked: Boolean,
         value: String,
-        src: URL,
+        src: URL2,
         defaultChecked: { name: "checked", type: Boolean },
         size: { type: "unsigned long", default: 20, min: 1, setmin: 1 },
         width: { type: "unsigned long", min: 0, setmin: 0, default: 0 },
@@ -6428,7 +6428,7 @@ var require_htmlelts = __commonJS({
       },
       attributes: {
         // XXX Reflect DOMSettableTokenList sizes also DOMTokenList relList
-        href: URL,
+        href: URL2,
         rel: String,
         media: String,
         hreflang: String,
@@ -6499,7 +6499,7 @@ var require_htmlelts = __commonJS({
         HTMLElement.call(this, doc, localName, prefix);
       },
       attributes: {
-        cite: URL,
+        cite: URL2,
         dateTime: String
       }
     });
@@ -6545,7 +6545,7 @@ var require_htmlelts = __commonJS({
       },
       props: formAssociatedProps,
       attributes: {
-        data: URL,
+        data: URL2,
         type: String,
         name: String,
         useMap: String,
@@ -6560,7 +6560,7 @@ var require_htmlelts = __commonJS({
         hspace: { type: "unsigned long", default: 0 },
         standby: String,
         vspace: { type: "unsigned long", default: 0 },
-        codeBase: URL,
+        codeBase: URL2,
         codeType: String,
         border: { type: String, treatNullAsEmptyString: true }
       }
@@ -6685,7 +6685,7 @@ var require_htmlelts = __commonJS({
         HTMLElement.call(this, doc, localName, prefix);
       },
       attributes: {
-        cite: URL
+        cite: URL2
       }
     });
     define({
@@ -6714,7 +6714,7 @@ var require_htmlelts = __commonJS({
         }
       },
       attributes: {
-        src: URL,
+        src: URL2,
         type: String,
         charset: String,
         referrerPolicy: REFERRER,
@@ -6987,7 +6987,7 @@ var require_htmlelts = __commonJS({
         HTMLElement.call(this, doc, localName, prefix);
       },
       attributes: {
-        src: URL,
+        src: URL2,
         crossOrigin: CORS,
         preload: { type: ["metadata", "none", "auto", { value: "", alias: "auto" }], missing: "auto" },
         loop: Boolean,
@@ -7013,7 +7013,7 @@ var require_htmlelts = __commonJS({
         htmlElements.HTMLMediaElement.call(this, doc, localName, prefix);
       },
       attributes: {
-        poster: URL,
+        poster: URL2,
         width: { type: "unsigned long", min: 0, default: 0 },
         height: { type: "unsigned long", min: 0, default: 0 }
       }
@@ -7117,7 +7117,7 @@ var require_htmlelts = __commonJS({
       },
       attributes: {
         type: { type: ["command", "checkbox", "radio"], missing: "command" },
-        icon: URL,
+        icon: URL2,
         disabled: Boolean,
         checked: Boolean,
         radiogroup: String,
@@ -7134,7 +7134,7 @@ var require_htmlelts = __commonJS({
         srcset: String,
         sizes: String,
         media: String,
-        src: URL,
+        src: URL2,
         type: String,
         width: String,
         height: String
@@ -7147,7 +7147,7 @@ var require_htmlelts = __commonJS({
         HTMLElement.call(this, doc, localName, prefix);
       },
       attributes: {
-        src: URL,
+        src: URL2,
         srclang: String,
         label: String,
         default: Boolean,
@@ -7421,7 +7421,7 @@ var require_Document = __commonJS({
     var TreeWalker = require_TreeWalker();
     var NodeIterator = require_NodeIterator();
     var NodeFilter = require_NodeFilter();
-    var URL = require_URL();
+    var URL2 = require_URL();
     var select = require_select();
     var events = require_events();
     var xml = require_xmlnames();
@@ -7716,7 +7716,7 @@ var require_Document = __commonJS({
       contentType: { get: function contentType() {
         return this._contentType;
       } },
-      URL: { get: function URL2() {
+      URL: { get: function URL3() {
         return this._address;
       } },
       domain: { get: utils.nyi, set: utils.nyi },
@@ -7964,14 +7964,14 @@ var require_Document = __commonJS({
         }
       } },
       _resolve: { value: function(href) {
-        return new URL(this._documentBaseURL).resolve(href);
+        return new URL2(this._documentBaseURL).resolve(href);
       } },
       _documentBaseURL: { get: function() {
         var url = this._address;
         if (url === "about:blank") url = "/";
         var base = this.querySelector("base[href]");
         if (base) {
-          return new URL(url).resolve(base.getAttribute("href"));
+          return new URL2(url).resolve(base.getAttribute("href"));
         }
         return url;
       } },
@@ -16431,7 +16431,7 @@ var require_DOMImplementation = __commonJS({
 var require_Location = __commonJS({
   "node_modules/@mixmark-io/domino/lib/Location.js"(exports2, module2) {
     "use strict";
-    var URL = require_URL();
+    var URL2 = require_URL();
     var URLUtils = require_URLUtils();
     module2.exports = Location;
     function Location(window2, href) {
@@ -16450,7 +16450,7 @@ var require_Location = __commonJS({
         }
       },
       assign: { value: function(url) {
-        var current = new URL(this._href);
+        var current = new URL2(this._href);
         var newurl = current.resolve(url);
         this._href = newurl;
       } },
@@ -17532,6 +17532,106 @@ function parseBibData(json) {
 // src/mcp/config.ts
 var fs = __toESM(require("node:fs"));
 var path = __toESM(require("node:path"));
+
+// src/constants.ts
+var templatePlain = "# {{title}}\n\n## Metadata\n- **CiteKey**: {{citekey}}\n - **Type**: {{itemType}}\n - **Title**: {{title}}, \n - **Author**: {{author}};  \n- **Editor**: {{editor}};  \n- **Translator**: {{translator}}\n- **Publisher**: {{publisher}},\n- **Location**: {{place}},\n- **Series**: {{series}}\n- **Series Number**: {{seriesNumber}}\n- **Journal**: {{publicationTitle}}, \n- **Volume**: {{volume}},\n- **Issue**: {{issue}}\n- **Pages**: {{pages}}\n- **Year**: {{year}} \n- **DOI**: {{DOI}}\n- **ISSN**: {{ISSN}}\n- **ISBN**: {{ISBN}}\n\n## Abstract\n{{abstractNote}}\n## Files and Links\n- **Url**: {{url}}\n- **Uri**: {{uri}}\n- **Eprint**: {{eprint}}\n- **File**: {{file}}\n- **Local Library**: [Zotero]({{localLibraryLink}})\n\n## Tags and Collections\n- **Keywords**: {{keywordsAll}}\n- **Collections**: {{collectionsParent}}\n\n\n----\n\n## Comments\n{{UserNotes}}\n\n\n----\n\n## Extracted Annotations\n{{PDFNotes}}";
+var DEFAULT_LIBRARY_VIEW_COLUMNS = ["Obsidian Notes", "Year", "Title", "Publication", "Tags", "Added", "Action|Actions"];
+var DEFAULT_ZOTERO_LOCAL_API_URL = "http://127.0.0.1:23119";
+var DEFAULT_SETTINGS = {
+  dataSource: "bib-json",
+  bibPath: "",
+  zoteroDataDir: "",
+  zoteroLocalApiUrl: DEFAULT_ZOTERO_LOCAL_API_URL,
+  autoImportOnBibChange: false,
+  libraryTablePath: "Zotero Library Table.md",
+  autoExportLibraryTable: false,
+  libraryViewColumns: DEFAULT_LIBRARY_VIEW_COLUMNS.slice(),
+  libraryViewSortColumn: "Added",
+  libraryViewSortDirection: "desc",
+  templateContent: templatePlain,
+  templatePath: "",
+  templateType: "Admonition",
+  lastUpdateDate: /* @__PURE__ */ new Date("1995-12-17T03:24:00"),
+  updateLibrary: "Only update existing notes",
+  exportPath: "",
+  exportTitle: "{{citeKey}}",
+  missingfield: "Leave placeholder",
+  saveManualEdits: "Save Entire Note",
+  saveManualEditsStart: "",
+  saveManualEditsEnd: "",
+  imagesImport: true,
+  imagesCopy: false,
+  imagesPath: "",
+  imagesCommentPosition: "Above the image",
+  keyMergeAbove: "+",
+  keyCommentPrepend: "%",
+  commentPrependDefault: false,
+  TagBeginningConfig: "Tag: ",
+  TagEndConfig: "",
+  TagDividerConfig: "; ",
+  keyH1: "#",
+  keyH2: "##",
+  keyH3: "###",
+  keyH4: "####",
+  keyH5: "#####",
+  keyH6: "######",
+  keyKeyword: "=",
+  keyTask: "todo",
+  isHighlightItalic: true,
+  isHighlightBold: false,
+  isHighlightHighlighted: false,
+  isHighlightColoured: false,
+  isHighlightBullet: true,
+  isHighlightBlockquote: false,
+  isHighlightQuote: true,
+  highlightCustomTextBefore: "",
+  highlightCustomTextAfter: "",
+  isCommentItalic: false,
+  isCommentBold: true,
+  isCommentHighlighted: false,
+  isCommentColoured: false,
+  isCommentBullet: false,
+  isCommentBlockquote: true,
+  isCommentQuote: false,
+  commentCustomTextBefore: "",
+  commentCustomTextAfter: "",
+  isTagItalic: false,
+  isTagBold: false,
+  isTagHighlighted: false,
+  isTagColoured: false,
+  isTagBullet: false,
+  isTagBlockquote: false,
+  isTagQuote: false,
+  isTagHash: true,
+  tagCustomTextBefore: "#",
+  tagCustomTextAfter: "",
+  tagCustomTextBeforeFirst: "",
+  tagCustomTextAfterLast: "",
+  isDoubleSpaced: true,
+  highlightExportTemplate: "{{highlight}} {{comment}} {{tag}}",
+  colourYellowText: "{{highlight}}",
+  colourPurpleText: "{{highlight}}",
+  colourRedText: "{{highlight}}",
+  colourGreenText: "{{highlight}}",
+  colourBlueText: "{{highlight}}",
+  colourBlackText: "{{highlight}}",
+  colourWhiteText: "{{highlight}}",
+  colourGrayText: "{{highlight}}",
+  colourOrangeText: "{{highlight}}",
+  colourCyanText: "{{highlight}}",
+  colourMagentaText: "{{highlight}}",
+  colourCustomHexValue: "#999999",
+  colourCustomHexText: "{{highlight}}",
+  multipleFieldsDivider: ";",
+  nameFormat: "{{lastName}}, {{firstName}}",
+  highlightCitationsFormat: "Author, year, page number",
+  highlightCitationsLink: true,
+  debugMode: false,
+  zoteroStoragePathManual: "",
+  missingfieldreplacement: "NA"
+};
+
+// src/mcp/config.ts
 var DEFAULT_BIB_PATH = "My Library.json";
 var DEFAULT_EXPORT_PATH = "";
 var DEFAULT_EXPORT_TITLE = "@{{citeKey}}";
@@ -17559,7 +17659,11 @@ function parseCliArgs(argv) {
       i += 1;
       return argv[i];
     };
-    if (arg === "--vault") {
+    if (arg === "--source") {
+      result.source = nextValue();
+    } else if (arg.startsWith("--source=")) {
+      result.source = arg.slice("--source=".length);
+    } else if (arg === "--vault") {
       result.vault = nextValue();
     } else if (arg.startsWith("--vault=")) {
       result.vault = arg.slice("--vault=".length);
@@ -17567,6 +17671,14 @@ function parseCliArgs(argv) {
       result.bib = nextValue();
     } else if (arg.startsWith("--bib=")) {
       result.bib = arg.slice("--bib=".length);
+    } else if (arg === "--zotero-dir") {
+      result.zoteroDir = nextValue();
+    } else if (arg.startsWith("--zotero-dir=")) {
+      result.zoteroDir = arg.slice("--zotero-dir=".length);
+    } else if (arg === "--local-api-url") {
+      result.localApiUrl = nextValue();
+    } else if (arg.startsWith("--local-api-url=")) {
+      result.localApiUrl = arg.slice("--local-api-url=".length);
     } else if (arg === "--export-path") {
       result.exportPath = nextValue();
     } else if (arg.startsWith("--export-path=")) {
@@ -17633,14 +17745,29 @@ function resolveRuntimeConfig(options) {
       break;
     }
   }
-  const rawBibPath = args.bib ?? env.ZOTERO_LIB_BIB ?? readOptionalString(fileConfig, "bibPath") ?? DEFAULT_BIB_PATH;
+  const explicitSource = args.source ?? env.ZOTERO_LIB_SOURCE;
+  const explicitBib = args.bib ?? env.ZOTERO_LIB_BIB;
+  const explicitZoteroDir = args.zoteroDir ?? env.ZOTERO_LIB_ZOTERO_DIR;
+  const explicitLocalApiUrl = args.localApiUrl ?? env.ZOTERO_LIB_LOCAL_API_URL;
+  const fileSource = readOptionalString(fileConfig, "dataSource");
+  const rawSource = explicitSource ?? (explicitZoteroDir ? "zotero-sqlite" : void 0) ?? (explicitLocalApiUrl ? "zotero-local-api" : void 0) ?? (explicitBib ? "bib-json" : void 0) ?? fileSource ?? "bib-json";
+  if (rawSource !== "bib-json" && rawSource !== "zotero-sqlite" && rawSource !== "zotero-local-api") {
+    throw new Error(`Invalid data source "${rawSource}". Expected one of: bib-json, zotero-sqlite, zotero-local-api.`);
+  }
+  const dataSource = rawSource;
+  const rawBibPath = explicitBib ?? readOptionalString(fileConfig, "bibPath") ?? DEFAULT_BIB_PATH;
+  const zoteroDataDir = explicitZoteroDir ?? readOptionalString(fileConfig, "zoteroDataDir") ?? "";
+  const zoteroLocalApiUrl = explicitLocalApiUrl ?? readOptionalString(fileConfig, "zoteroLocalApiUrl") ?? DEFAULT_ZOTERO_LOCAL_API_URL;
   const rawExportPath = args.exportPath ?? env.ZOTERO_LIB_EXPORT_PATH ?? readOptionalString(fileConfig, "exportPath") ?? DEFAULT_EXPORT_PATH;
   const exportTitle = args.exportTitle ?? env.ZOTERO_LIB_EXPORT_TITLE ?? readOptionalString(fileConfig, "exportTitle") ?? DEFAULT_EXPORT_TITLE;
   const multipleFieldsDivider = readOptionalString(fileConfig, "multipleFieldsDivider") ?? DEFAULT_DIVIDER;
   const nameFormat = readOptionalString(fileConfig, "nameFormat") ?? DEFAULT_NAME_FORMAT;
   return {
+    dataSource,
     vaultPath,
     bibPath: resolveMaybeRelative(vaultPath, rawBibPath),
+    zoteroDataDir,
+    zoteroLocalApiUrl,
     exportPath: resolveMaybeRelative(vaultPath, rawExportPath),
     exportTitle,
     multipleFieldsDivider,
@@ -17656,8 +17783,11 @@ function formatCliHelp() {
     "  node mcp-server.cjs [options]",
     "",
     "Options:",
+    "  --source <mode>        Data source: bib-json, zotero-sqlite, or zotero-local-api (defaults to data.json dataSource)",
     "  --vault <path>         Path to the Obsidian vault root (auto-detected when run inside .obsidian/plugins/zotero-lib-view)",
     "  --bib <path>           Path to Better BibTeX JSON (absolute or relative to vault; defaults to data.json bibPath)",
+    "  --zotero-dir <path>    Path to Zotero data directory or zotero.sqlite (defaults to data.json zoteroDataDir or ~/Zotero)",
+    "  --local-api-url <url>  Zotero 7+ Local API base URL (defaults to http://127.0.0.1:23119)",
     "  --export-path <path>   Folder containing Obsidian literature notes (defaults to data.json exportPath)",
     "  --export-title <tpl>   Literature note title template (defaults to data.json exportTitle, e.g. @{{citeKey}})",
     "  --config <path>        Explicit path to plugin data.json",
@@ -17665,7 +17795,7 @@ function formatCliHelp() {
     "  -h, --help             Show this help message",
     "",
     "Environment variables:",
-    "  ZOTERO_LIB_VAULT, ZOTERO_LIB_BIB, ZOTERO_LIB_EXPORT_PATH, ZOTERO_LIB_EXPORT_TITLE, ZOTERO_LIB_CONFIG"
+    "  ZOTERO_LIB_SOURCE, ZOTERO_LIB_VAULT, ZOTERO_LIB_BIB, ZOTERO_LIB_ZOTERO_DIR, ZOTERO_LIB_LOCAL_API_URL, ZOTERO_LIB_EXPORT_PATH, ZOTERO_LIB_EXPORT_TITLE, ZOTERO_LIB_CONFIG"
   ].join("\n");
 }
 
@@ -17673,6 +17803,1091 @@ function formatCliHelp() {
 var fs2 = __toESM(require("node:fs"));
 var path2 = __toESM(require("node:path"));
 var import_turndown = __toESM(require_turndown_cjs());
+
+// src/sources/zotero-normalizer.ts
+var CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
+var NON_TOP_LEVEL_TYPES = /* @__PURE__ */ new Set(["attachment", "note", "annotation"]);
+function extractCitationKeyFromExtra(extra) {
+  if (!extra) return "";
+  const match = extra.match(CITATION_KEY_EXTRA_RE);
+  return match ? match[1].trim() : "";
+}
+function resolveCitationKey(options) {
+  const nativeKey = (options.nativeCitationKey || "").trim();
+  if (nativeKey) return nativeKey;
+  const extraKey = extractCitationKeyFromExtra(options.extra || "");
+  if (extraKey) return extraKey;
+  const bbtKey = (options.bbtCitationKey || "").trim();
+  if (bbtKey) return bbtKey;
+  return options.itemKey.trim();
+}
+function normalizeZoteroDateToIso(value) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(trimmed)) {
+    return trimmed.replace(" ", "T") + "Z";
+  }
+  return trimmed;
+}
+function decodeFileUriToPath(fileUri) {
+  const trimmed = fileUri.trim();
+  if (!trimmed) return "";
+  if (!trimmed.toLowerCase().startsWith("file://")) return trimmed;
+  try {
+    const url = new URL(trimmed);
+    let pathname = decodeURIComponent(url.pathname);
+    if (/^\/[A-Za-z]:\//.test(pathname)) {
+      pathname = pathname.slice(1);
+    }
+    return pathname;
+  } catch {
+    return trimmed.replace(/^file:\/\//i, "");
+  }
+}
+function zoteroAnnotationTypeFromCode(code) {
+  switch (code) {
+    case 1:
+      return "highlight";
+    case 2:
+      return "note";
+    case 3:
+      return "image";
+    case 4:
+      return "ink";
+    case 5:
+      return "underline";
+    case 6:
+      return "text";
+    default:
+      return "highlight";
+  }
+}
+function escapeHtml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function buildShortCitationLabel(creators, date, pageLabel) {
+  const authors = creators.filter((c) => c.creatorType === "author");
+  const list = authors.length > 0 ? authors : creators;
+  let authorPart = "Unknown";
+  if (list.length === 1) {
+    authorPart = list[0].lastName || list[0].name || list[0].firstName || "Unknown";
+  } else if (list.length === 2) {
+    const a = list[0].lastName || list[0].name || list[0].firstName || "";
+    const b = list[1].lastName || list[1].name || list[1].firstName || "";
+    authorPart = [a, b].filter(Boolean).join(" and ") || "Unknown";
+  } else if (list.length > 2) {
+    const first = list[0].lastName || list[0].name || list[0].firstName || "Unknown";
+    authorPart = `${first} et al.`;
+  }
+  const yearMatch = (date || "").match(/\d{4}/);
+  const yearPart = yearMatch ? yearMatch[0] : "";
+  const pagePart = pageLabel ? `p. ${pageLabel}` : "";
+  return [authorPart, yearPart, pagePart].filter(Boolean).join(", ");
+}
+function parsePositionJson(positionRaw) {
+  if (!positionRaw) return { pageIndex: 0 };
+  try {
+    const parsed = JSON.parse(positionRaw);
+    if (isRecord(parsed)) return parsed;
+  } catch {
+  }
+  return { pageIndex: 0 };
+}
+function synthesizeAnnotationNoteHtml(options) {
+  const { parentItemKey, creators, date, annotations, existingNotes } = options;
+  if (annotations.length === 0) return null;
+  const existingDecodedNotes = existingNotes.map((n) => {
+    try {
+      return decodeURIComponent(n.note);
+    } catch {
+      return n.note;
+    }
+  });
+  const missingAnnotations = annotations.filter((ann) => {
+    if (!ann.key) return false;
+    const alreadyExported = existingDecodedNotes.some((text2) => text2.includes(ann.key));
+    return !alreadyExported;
+  }).sort((a, b) => (a.sortIndex || "").localeCompare(b.sortIndex || "") || a.key.localeCompare(b.key));
+  if (missingAnnotations.length === 0) return null;
+  const paragraphs = [];
+  let latestModified = "";
+  let earliestAdded = "";
+  const allTags = /* @__PURE__ */ new Set();
+  for (const ann of missingAnnotations) {
+    if (ann.dateModified && ann.dateModified > latestModified) latestModified = ann.dateModified;
+    if (ann.dateAdded && (!earliestAdded || ann.dateAdded < earliestAdded)) earliestAdded = ann.dateAdded;
+    for (const tag of ann.tags) {
+      if (tag) allTags.add(tag);
+    }
+    const position = parsePositionJson(ann.position);
+    const attachmentURI = `http://zotero.org/users/local/0/items/${ann.parentAttachmentKey}`;
+    const annotationData = {
+      attachmentURI,
+      annotationKey: ann.key,
+      color: ann.color || "#ffd400",
+      pageLabel: ann.pageLabel || "",
+      position
+    };
+    const encodedData = encodeURIComponent(JSON.stringify(annotationData));
+    const citationLabel = escapeHtml(buildShortCitationLabel(creators, date, ann.pageLabel));
+    const commentPart = ann.comment.trim() ? ` ${escapeHtml(ann.comment.trim())}` : "";
+    if (ann.annotationType === "image") {
+      paragraphs.push(
+        `<p><img data-attachment-key="${escapeHtml(ann.key)}" data-annotation="${encodedData}" /> <span class="citation">(<span class="citation-item">${citationLabel}</span>)</span>${commentPart}</p>`
+      );
+    } else {
+      const quotedText = ann.text.trim() ? `\u201C${escapeHtml(ann.text.trim())}\u201D` : "";
+      paragraphs.push(
+        `<p><span class="highlight" data-annotation="${encodedData}">${quotedText}</span> <span class="citation">(<span class="citation-item">${citationLabel}</span>)</span>${commentPart}</p>`
+      );
+    }
+  }
+  const html = `<div data-schema-version="8"><h1>Annotations</h1>${paragraphs.join("\n")}</div>`;
+  return {
+    key: `ANNOTATIONS_${parentItemKey}`,
+    parentItemKey,
+    note: html,
+    dateAdded: earliestAdded,
+    dateModified: latestModified,
+    tags: Array.from(allTags),
+    uri: `http://zotero.org/users/local/0/items/${parentItemKey}`,
+    version: 0
+  };
+}
+function buildBibDataFromNormalized(options) {
+  const {
+    items,
+    attachments,
+    notes,
+    annotations,
+    collections: rawCollections,
+    bbtCitationKeys,
+    sourceVersion
+  } = options;
+  const attachmentsByParent = /* @__PURE__ */ new Map();
+  const attachmentParentMap = /* @__PURE__ */ new Map();
+  for (const att of attachments) {
+    if (!att.parentItemKey) continue;
+    attachmentParentMap.set(att.key, att.parentItemKey);
+    const list = attachmentsByParent.get(att.parentItemKey);
+    if (list) list.push(att);
+    else attachmentsByParent.set(att.parentItemKey, [att]);
+  }
+  const notesByParent = /* @__PURE__ */ new Map();
+  for (const note of notes) {
+    if (!note.parentItemKey) continue;
+    const list = notesByParent.get(note.parentItemKey);
+    if (list) list.push(note);
+    else notesByParent.set(note.parentItemKey, [note]);
+  }
+  const annotationsByTopParent = /* @__PURE__ */ new Map();
+  for (const ann of annotations) {
+    const topParentKey = attachmentParentMap.get(ann.parentAttachmentKey);
+    if (!topParentKey) continue;
+    const list = annotationsByTopParent.get(topParentKey);
+    if (list) list.push(ann);
+    else annotationsByTopParent.set(topParentKey, [ann]);
+  }
+  const collections = {};
+  const childCollectionKeys = /* @__PURE__ */ new Map();
+  for (const col of rawCollections) {
+    if (col.parentKey) {
+      const children = childCollectionKeys.get(col.parentKey);
+      if (children) children.push(col.key);
+      else childCollectionKeys.set(col.parentKey, [col.key]);
+    }
+  }
+  const collectionItemSets = /* @__PURE__ */ new Map();
+  for (const col of rawCollections) {
+    collectionItemSets.set(col.key, new Set(col.itemKeys));
+  }
+  const references = [];
+  for (const item of items) {
+    if (NON_TOP_LEVEL_TYPES.has(item.itemType)) continue;
+    for (const colKey of item.collectionKeys) {
+      const itemSet = collectionItemSets.get(colKey);
+      if (itemSet) itemSet.add(item.itemKey);
+    }
+    const citationKey = resolveCitationKey({
+      nativeCitationKey: item.fields.citationKey,
+      extra: item.fields.extra,
+      bbtCitationKey: bbtCitationKeys?.get(item.itemKey),
+      itemKey: item.itemKey
+    });
+    const itemAttachments = attachmentsByParent.get(item.itemKey) || [];
+    const itemNotes = [...notesByParent.get(item.itemKey) || []];
+    const itemAnnotations = annotationsByTopParent.get(item.itemKey) || [];
+    const synthesizedNote = synthesizeAnnotationNoteHtml({
+      parentItemKey: item.itemKey,
+      creators: item.creators,
+      date: item.fields.date || "",
+      annotations: itemAnnotations,
+      existingNotes: itemNotes
+    });
+    if (synthesizedNote) {
+      itemNotes.push(synthesizedNote);
+    }
+    const record = {
+      ...item.fields,
+      id: typeof item.itemID === "number" ? item.itemID : 0,
+      itemID: item.itemID,
+      itemKey: item.itemKey,
+      citationKey,
+      citeKey: citationKey,
+      itemType: item.itemType,
+      dateAdded: item.dateAdded,
+      dateModified: item.dateModified,
+      creators: item.creators,
+      tags: item.tags.map((tag) => ({ tag })),
+      zoteroTags: item.tags,
+      uri: item.uri,
+      select: item.select,
+      attachments: itemAttachments.map((att) => ({
+        dateAdded: att.dateAdded,
+        dateModified: att.dateModified,
+        itemType: "attachment",
+        path: att.path,
+        relations: [],
+        select: att.select,
+        tags: att.tags,
+        title: att.title,
+        uri: att.uri,
+        contentType: att.contentType
+      })),
+      notes: itemNotes.map((note) => ({
+        dateAdded: note.dateAdded,
+        dateModified: note.dateModified,
+        itemType: "note",
+        key: note.key,
+        note: note.note,
+        parentItem: note.parentItemKey,
+        relations: [],
+        tags: note.tags,
+        uri: note.uri,
+        version: note.version
+      }))
+    };
+    references.push(createReference(record));
+  }
+  for (const col of rawCollections) {
+    const itemsArray = Array.from(collectionItemSets.get(col.key) || []);
+    const parsed = {
+      key: col.key,
+      name: col.name,
+      parent: col.parentKey,
+      items: itemsArray,
+      collections: childCollectionKeys.get(col.key) || []
+    };
+    Object.defineProperty(collections, col.key, { value: parsed, enumerable: true });
+  }
+  return {
+    items: references,
+    collections,
+    version: sourceVersion
+  };
+}
+function readString(record, key) {
+  const value = record[key];
+  return typeof value === "string" ? value : "";
+}
+function readNumber(record, key) {
+  const value = record[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+function readTagsFromApi(raw) {
+  if (!Array.isArray(raw)) return [];
+  const tags = [];
+  for (const entry of raw) {
+    if (typeof entry === "string" && entry.trim()) {
+      tags.push(entry.trim());
+    } else if (isRecord(entry) && typeof entry.tag === "string" && entry.tag.trim()) {
+      tags.push(entry.tag.trim());
+    }
+  }
+  return tags;
+}
+function readCreatorsFromApi(raw) {
+  if (!Array.isArray(raw)) return [];
+  const creators = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const creatorType = readString(entry, "creatorType") || "author";
+    const name = readString(entry, "name");
+    const firstName = readString(entry, "firstName");
+    const lastName = readString(entry, "lastName");
+    if (name) {
+      creators.push({ creatorType, name });
+    } else {
+      creators.push({
+        creatorType,
+        ...firstName ? { firstName } : {},
+        ...lastName ? { lastName } : {}
+      });
+    }
+  }
+  return creators;
+}
+function extractEnclosurePathFromApi(entry, data) {
+  if (isRecord(entry.links) && isRecord(entry.links.enclosure)) {
+    const href = readString(entry.links.enclosure, "href");
+    if (href) {
+      return decodeFileUriToPath(href);
+    }
+  }
+  const rawPath = readString(data, "path");
+  if (rawPath) return decodeFileUriToPath(rawPath);
+  return readString(data, "filename");
+}
+var API_RESERVED_DATA_KEYS = /* @__PURE__ */ new Set([
+  "key",
+  "version",
+  "itemType",
+  "creators",
+  "tags",
+  "collections",
+  "relations",
+  "dateAdded",
+  "dateModified",
+  "parentItem"
+]);
+function buildBibDataFromLocalApiPayloads(rawItems, rawCollections, sourceVersion) {
+  const items = [];
+  const attachments = [];
+  const notes = [];
+  const annotations = [];
+  const collections = [];
+  for (const rawCol of rawCollections) {
+    if (!isRecord(rawCol)) continue;
+    const data = isRecord(rawCol.data) ? rawCol.data : rawCol;
+    const key = readString(data, "key") || readString(rawCol, "key");
+    if (!key) continue;
+    const name = readString(data, "name");
+    const parentRaw = data.parentCollection;
+    const parentKey = typeof parentRaw === "string" ? parentRaw : "";
+    collections.push({
+      key,
+      name,
+      parentKey,
+      itemKeys: []
+    });
+  }
+  for (const rawItem of rawItems) {
+    if (!isRecord(rawItem)) continue;
+    const data = isRecord(rawItem.data) ? rawItem.data : rawItem;
+    const key = readString(data, "key") || readString(rawItem, "key");
+    const itemType = readString(data, "itemType");
+    if (!key || !itemType) continue;
+    const dateAdded = normalizeZoteroDateToIso(readString(data, "dateAdded"));
+    const dateModified = normalizeZoteroDateToIso(readString(data, "dateModified"));
+    const version = readNumber(data, "version") || readNumber(rawItem, "version");
+    const tags = readTagsFromApi(data.tags);
+    const uri = isRecord(rawItem.links) && isRecord(rawItem.links.alternate) && readString(rawItem.links.alternate, "href") || `http://zotero.org/users/local/0/items/${key}`;
+    const select = `zotero://select/library/items/${key}`;
+    if (itemType === "attachment") {
+      attachments.push({
+        key,
+        parentItemKey: readString(data, "parentItem"),
+        title: readString(data, "title") || readString(data, "filename"),
+        path: extractEnclosurePathFromApi(rawItem, data),
+        contentType: readString(data, "contentType"),
+        dateAdded,
+        dateModified,
+        tags,
+        uri,
+        select
+      });
+      continue;
+    }
+    if (itemType === "note") {
+      notes.push({
+        key,
+        parentItemKey: readString(data, "parentItem"),
+        note: readString(data, "note"),
+        dateAdded,
+        dateModified,
+        tags,
+        uri,
+        version
+      });
+      continue;
+    }
+    if (itemType === "annotation") {
+      annotations.push({
+        key,
+        parentAttachmentKey: readString(data, "parentItem"),
+        annotationType: readString(data, "annotationType") || "highlight",
+        text: readString(data, "annotationText"),
+        comment: readString(data, "annotationComment"),
+        color: readString(data, "annotationColor") || "#ffd400",
+        pageLabel: readString(data, "annotationPageLabel"),
+        sortIndex: readString(data, "annotationSortIndex"),
+        position: readString(data, "annotationPosition"),
+        dateAdded,
+        dateModified,
+        tags,
+        version
+      });
+      continue;
+    }
+    const fields = {};
+    for (const [fieldKey, fieldValue] of Object.entries(data)) {
+      if (API_RESERVED_DATA_KEYS.has(fieldKey)) continue;
+      if (typeof fieldValue === "string" || typeof fieldValue === "number") {
+        fields[fieldKey] = String(fieldValue);
+      }
+    }
+    const collectionKeys = Array.isArray(data.collections) ? data.collections.filter((v) => typeof v === "string" && v.length > 0) : [];
+    items.push({
+      itemID: key,
+      itemKey: key,
+      itemType,
+      dateAdded,
+      dateModified,
+      version,
+      fields,
+      creators: readCreatorsFromApi(data.creators),
+      tags,
+      collectionKeys,
+      uri,
+      select
+    });
+  }
+  return buildBibDataFromNormalized({
+    items,
+    attachments,
+    notes,
+    annotations,
+    collections,
+    sourceVersion
+  });
+}
+
+// src/sources/zotero-local-api.ts
+var DEFAULT_PAGE_LIMIT = 100;
+function normalizeLocalApiBaseUrl(rawUrl) {
+  const trimmed = (rawUrl || "").trim();
+  const candidate = trimmed || DEFAULT_ZOTERO_LOCAL_API_URL;
+  const withoutTrailing = candidate.replace(/\/+$/, "");
+  return withoutTrailing.replace(/\/api(?:\/users\/\d+)?$/i, "");
+}
+function getHeaderCaseInsensitive(headers, targetName) {
+  const lowered = targetName.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lowered) return value;
+  }
+  return "";
+}
+async function fetchPaginatedJsonArray(endpointUrl, httpGet) {
+  const rows = [];
+  let start = 0;
+  let libraryVersion = "";
+  while (true) {
+    const separator = endpointUrl.includes("?") ? "&" : "?";
+    const pageUrl = `${endpointUrl}${separator}limit=${DEFAULT_PAGE_LIMIT}&start=${start}`;
+    const response = await httpGet(pageUrl);
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(
+        `Zotero Local API returned HTTP ${response.status} for ${pageUrl}. Make sure Zotero 7+ is running and "Allow other applications on this computer to communicate with Zotero" is enabled in Settings -> Advanced.`
+      );
+    }
+    const headerVersion = getHeaderCaseInsensitive(response.headers, "Last-Modified-Version");
+    if (headerVersion) libraryVersion = headerVersion;
+    let parsed;
+    try {
+      parsed = JSON.parse(response.text);
+    } catch {
+      throw new Error(`Invalid JSON received from Zotero Local API at ${pageUrl}`);
+    }
+    if (!Array.isArray(parsed)) {
+      throw new Error(`Unexpected response payload from Zotero Local API at ${pageUrl}`);
+    }
+    rows.push(...parsed);
+    const totalHeader = getHeaderCaseInsensitive(response.headers, "Total-Results");
+    const totalResults = totalHeader ? Number(totalHeader) : Number.NaN;
+    if (parsed.length < DEFAULT_PAGE_LIMIT) {
+      break;
+    }
+    if (Number.isFinite(totalResults) && rows.length >= totalResults) {
+      break;
+    }
+    start += parsed.length;
+  }
+  return { rows, libraryVersion };
+}
+async function fetchZoteroLocalApiVersion(rawBaseUrl, httpGet) {
+  const baseUrl = normalizeLocalApiBaseUrl(rawBaseUrl);
+  const probeUrl = `${baseUrl}/api/users/0/items?limit=1`;
+  const response = await httpGet(probeUrl);
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(
+      `Zotero Local API returned HTTP ${response.status} for ${probeUrl}. Make sure Zotero 7+ is running and local API access is enabled in Zotero Settings -> Advanced.`
+    );
+  }
+  const version = getHeaderCaseInsensitive(response.headers, "Last-Modified-Version");
+  return version || null;
+}
+async function fetchZoteroLocalApiBibData(rawBaseUrl, httpGet) {
+  const baseUrl = normalizeLocalApiBaseUrl(rawBaseUrl);
+  const [collectionsResult, itemsResult] = await Promise.all([
+    fetchPaginatedJsonArray(`${baseUrl}/api/users/0/collections`, httpGet),
+    fetchPaginatedJsonArray(`${baseUrl}/api/users/0/items`, httpGet)
+  ]);
+  const libraryVersion = itemsResult.libraryVersion || collectionsResult.libraryVersion || "";
+  const data = buildBibDataFromLocalApiPayloads(
+    itemsResult.rows,
+    collectionsResult.rows,
+    libraryVersion ? `zotero-local-api:${libraryVersion}` : "zotero-local-api"
+  );
+  return {
+    data,
+    baseUrl,
+    libraryVersion
+  };
+}
+async function desktopNodeHttpGet(url) {
+  const parsed = new URL(url);
+  const isHttps = parsed.protocol === "https:";
+  const transport = isHttps ? await import("node:https") : await import("node:http");
+  const hostnameLower = parsed.hostname.toLowerCase();
+  const forceIpv4 = hostnameLower === "localhost" || hostnameLower === "127.0.0.1";
+  return await new Promise((resolve3, reject) => {
+    const req = transport.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || (isHttps ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method: "GET",
+        ...forceIpv4 ? { family: 4 } : {},
+        headers: {
+          Accept: "application/json",
+          "Zotero-API-Version": "3"
+        },
+        timeout: 15e3
+      },
+      (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          body += chunk;
+        });
+        res.on("end", () => {
+          const headers = {};
+          for (const [key, value] of Object.entries(res.headers)) {
+            if (typeof value === "string") {
+              headers[key] = value;
+            } else if (Array.isArray(value)) {
+              headers[key] = value.join(", ");
+            }
+          }
+          resolve3({
+            status: res.statusCode ?? 0,
+            text: body,
+            headers
+          });
+        });
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error("Request timed out after 15s"));
+    });
+    req.on("error", (error) => {
+      const detail = error instanceof Error ? error.message : String(error);
+      reject(
+        new Error(
+          `Could not connect to Zotero Local API at ${url} (${detail}). Ensure Zotero 7+ is open and "Allow other applications on this computer to communicate with Zotero" is enabled in Settings -> Advanced.`
+        )
+      );
+    });
+    req.end();
+  });
+}
+async function nodeFetchHttpGet(url) {
+  return desktopNodeHttpGet(url);
+}
+
+// src/sources/zotero-sqlite.ts
+function asStr(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+function asNum(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+async function expandHomePath(rawPath) {
+  const os = await import("node:os");
+  const path4 = await import("node:path");
+  const trimmed = (rawPath || "").trim();
+  if (!trimmed) {
+    return path4.join(os.homedir(), "Zotero");
+  }
+  if (trimmed === "~") {
+    return os.homedir();
+  }
+  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+    return path4.join(os.homedir(), trimmed.slice(2));
+  }
+  return path4.resolve(trimmed);
+}
+async function resolveSqliteDatabasePaths(configuredPath) {
+  const fs4 = await import("node:fs");
+  const path4 = await import("node:path");
+  const resolved = await expandHomePath(configuredPath);
+  if (resolved.toLowerCase().endsWith(".sqlite") || resolved.toLowerCase().endsWith(".db")) {
+    return {
+      zoteroDataDir: path4.dirname(resolved),
+      dbPath: resolved
+    };
+  }
+  try {
+    if (fs4.existsSync(resolved) && fs4.statSync(resolved).isFile()) {
+      return {
+        zoteroDataDir: path4.dirname(resolved),
+        dbPath: resolved
+      };
+    }
+  } catch {
+  }
+  return {
+    zoteroDataDir: resolved,
+    dbPath: path4.join(resolved, "zotero.sqlite")
+  };
+}
+async function getSqliteSourceFingerprint(dbPath) {
+  const fs4 = await import("node:fs");
+  if (!fs4.existsSync(dbPath)) {
+    throw new Error(`Zotero SQLite database not found at "${dbPath}".`);
+  }
+  const mainStat = fs4.statSync(dbPath);
+  let latestMtimeMs = mainStat.mtimeMs;
+  const parts = [`main:${mainStat.mtimeMs}:${mainStat.size}`];
+  const walPath = `${dbPath}-wal`;
+  if (fs4.existsSync(walPath)) {
+    const walStat = fs4.statSync(walPath);
+    if (walStat.mtimeMs > latestMtimeMs) latestMtimeMs = walStat.mtimeMs;
+    parts.push(`wal:${walStat.mtimeMs}:${walStat.size}`);
+  }
+  return {
+    fingerprint: parts.join("|"),
+    lastModifiedIso: new Date(latestMtimeMs).toISOString()
+  };
+}
+async function copySqliteWithSidecars(sourceDbPath, targetDir, targetBaseName) {
+  const fs4 = await import("node:fs");
+  const path4 = await import("node:path");
+  const targetDbPath = path4.join(targetDir, targetBaseName);
+  await fs4.promises.copyFile(sourceDbPath, targetDbPath);
+  for (const suffix of ["-wal", "-shm"]) {
+    const sidecarSource = `${sourceDbPath}${suffix}`;
+    if (fs4.existsSync(sidecarSource)) {
+      try {
+        await fs4.promises.copyFile(sidecarSource, `${targetDbPath}${suffix}`);
+      } catch {
+      }
+    }
+  }
+  return targetDbPath;
+}
+async function createSqliteRunner(snapshotDbPath) {
+  try {
+    const sqliteModuleName = "node:sqlite";
+    const sqliteMod = await import(sqliteModuleName);
+    if (typeof sqliteMod.DatabaseSync === "function") {
+      const db = new sqliteMod.DatabaseSync(snapshotDbPath);
+      if (typeof db.exec === "function") {
+        try {
+          db.exec("PRAGMA query_only = ON;");
+        } catch {
+        }
+      }
+      return {
+        query(sql) {
+          const rawRows = db.prepare(sql).all();
+          return Promise.resolve(rawRows.filter(isRecord));
+        },
+        close() {
+          db.close();
+        }
+      };
+    }
+  } catch {
+  }
+  const childProcess = await import("node:child_process");
+  return {
+    query(sql) {
+      return new Promise((resolve3, reject) => {
+        childProcess.execFile(
+          "sqlite3",
+          ["-json", snapshotDbPath, sql],
+          { maxBuffer: 64 * 1024 * 1024 },
+          (error, stdout, stderr) => {
+            if (error) {
+              reject(
+                new Error(
+                  `Failed to query Zotero SQLite database (neither node:sqlite nor sqlite3 CLI succeeded): ${stderr || error.message}`
+                )
+              );
+              return;
+            }
+            const trimmed = stdout.trim();
+            if (!trimmed) {
+              resolve3([]);
+              return;
+            }
+            try {
+              const parsed = JSON.parse(trimmed);
+              resolve3(Array.isArray(parsed) ? parsed.filter(isRecord) : []);
+            } catch (parseErr) {
+              reject(
+                new Error(
+                  `Failed to parse sqlite3 JSON output: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`
+                )
+              );
+            }
+          }
+        );
+      });
+    },
+    close() {
+    }
+  };
+}
+async function listTables(runner) {
+  const rows = await runner.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'view');");
+  return new Set(rows.map((r) => asStr(r.name)));
+}
+async function readOptionalBbtCitationKeys(zoteroDataDir, tempDir) {
+  const fs4 = await import("node:fs");
+  const path4 = await import("node:path");
+  const map = /* @__PURE__ */ new Map();
+  const bbtDbPath = path4.join(zoteroDataDir, "better-bibtex.sqlite");
+  if (!fs4.existsSync(bbtDbPath)) return map;
+  let runner = null;
+  try {
+    const snapshotPath = await copySqliteWithSidecars(bbtDbPath, tempDir, "better-bibtex.sqlite");
+    runner = await createSqliteRunner(snapshotPath);
+    const tables = await listTables(runner);
+    if (!tables.has("citationkey")) return map;
+    const rows = await runner.query("SELECT itemKey, citationKey FROM citationkey WHERE itemKey IS NOT NULL AND citationKey IS NOT NULL;");
+    for (const row of rows) {
+      const itemKey = asStr(row.itemKey).trim();
+      const citationKey = asStr(row.citationKey).trim();
+      if (itemKey && citationKey) {
+        map.set(itemKey, citationKey);
+      }
+    }
+  } catch {
+  } finally {
+    runner?.close();
+  }
+  return map;
+}
+function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinPath) {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("storage:")) {
+    const fileName = trimmed.slice("storage:".length);
+    if (!fileName) return "";
+    return joinPath(zoteroDataDir, "storage", attachmentKey, fileName);
+  }
+  return trimmed;
+}
+async function readZoteroSqliteBibData(configuredPath) {
+  const fs4 = await import("node:fs");
+  const os = await import("node:os");
+  const path4 = await import("node:path");
+  const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(configuredPath);
+  const { fingerprint, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);
+  const tempDir = await fs4.promises.mkdtemp(path4.join(os.tmpdir(), "zotero-lib-view-sqlite-"));
+  let runner = null;
+  try {
+    const snapshotPath = await copySqliteWithSidecars(dbPath, tempDir, "zotero.sqlite");
+    runner = await createSqliteRunner(snapshotPath);
+    const tables = await listTables(runner);
+    if (!tables.has("items") || !tables.has("itemTypes")) {
+      throw new Error(`The file "${dbPath}" does not appear to be a valid Zotero SQLite database.`);
+    }
+    let userLibraryId = 1;
+    if (tables.has("libraries")) {
+      const libRows = await runner.query("SELECT libraryID FROM libraries WHERE type = 'user' ORDER BY libraryID ASC LIMIT 1;");
+      if (libRows.length > 0) {
+        userLibraryId = asNum(libRows[0].libraryID) || 1;
+      }
+    }
+    const hasDeletedItems = tables.has("deletedItems");
+    const deletedItemsJoin = hasDeletedItems ? "LEFT JOIN deletedItems d ON d.itemID = i.itemID" : "";
+    const notDeletedClause = hasDeletedItems ? "AND d.itemID IS NULL" : "";
+    const fieldsTable = tables.has("fieldsCombined") ? "fieldsCombined" : "fields";
+    const rawItems = await runner.query(
+      `SELECT i.itemID, i.key, it.typeName AS itemType, i.dateAdded, i.dateModified, i.version
+			 FROM items i
+			 JOIN itemTypes it ON it.itemTypeID = i.itemTypeID
+			 ${deletedItemsJoin}
+			 WHERE i.libraryID = ${userLibraryId} ${notDeletedClause};`
+    );
+    const fieldsByItemId = /* @__PURE__ */ new Map();
+    if (tables.has("itemData") && tables.has("itemDataValues") && tables.has(fieldsTable)) {
+      const fieldRows = await runner.query(
+        `SELECT id.itemID, f.fieldName, v.value
+				 FROM itemData id
+				 JOIN items i ON i.itemID = id.itemID
+				 ${deletedItemsJoin}
+				 JOIN ${fieldsTable} f ON f.fieldID = id.fieldID
+				 JOIN itemDataValues v ON v.valueID = id.valueID
+				 WHERE i.libraryID = ${userLibraryId} ${notDeletedClause};`
+      );
+      for (const row of fieldRows) {
+        const itemId = asNum(row.itemID);
+        const fieldName = asStr(row.fieldName);
+        if (!fieldName) continue;
+        const value = asStr(row.value);
+        let map = fieldsByItemId.get(itemId);
+        if (!map) {
+          map = {};
+          fieldsByItemId.set(itemId, map);
+        }
+        map[fieldName] = value;
+      }
+    }
+    const creatorsByItemId = /* @__PURE__ */ new Map();
+    if (tables.has("itemCreators") && tables.has("creators") && tables.has("creatorTypes")) {
+      const creatorRows = await runner.query(
+        `SELECT ic.itemID, ct.creatorType, c.firstName, c.lastName, c.fieldMode
+				 FROM itemCreators ic
+				 JOIN items i ON i.itemID = ic.itemID
+				 ${deletedItemsJoin}
+				 JOIN creators c ON c.creatorID = ic.creatorID
+				 JOIN creatorTypes ct ON ct.creatorTypeID = ic.creatorTypeID
+				 WHERE i.libraryID = ${userLibraryId} ${notDeletedClause}
+				 ORDER BY ic.itemID ASC, ic.orderIndex ASC;`
+      );
+      for (const row of creatorRows) {
+        const itemId = asNum(row.itemID);
+        const creatorType = asStr(row.creatorType) || "author";
+        const firstName = asStr(row.firstName);
+        const lastName = asStr(row.lastName);
+        const fieldMode = asNum(row.fieldMode);
+        const creator = fieldMode === 1 ? { creatorType, name: lastName || firstName } : {
+          creatorType,
+          ...firstName ? { firstName } : {},
+          ...lastName ? { lastName } : {}
+        };
+        const list = creatorsByItemId.get(itemId);
+        if (list) list.push(creator);
+        else creatorsByItemId.set(itemId, [creator]);
+      }
+    }
+    const tagsByItemId = /* @__PURE__ */ new Map();
+    if (tables.has("itemTags") && tables.has("tags")) {
+      const tagRows = await runner.query(
+        `SELECT it.itemID, t.name
+				 FROM itemTags it
+				 JOIN items i ON i.itemID = it.itemID
+				 ${deletedItemsJoin}
+				 JOIN tags t ON t.tagID = it.tagID
+				 WHERE i.libraryID = ${userLibraryId} ${notDeletedClause};`
+      );
+      for (const row of tagRows) {
+        const itemId = asNum(row.itemID);
+        const name = asStr(row.name).trim();
+        if (!name) continue;
+        const list = tagsByItemId.get(itemId);
+        if (list) list.push(name);
+        else tagsByItemId.set(itemId, [name]);
+      }
+    }
+    const collections = [];
+    const itemKeysByCollectionKey = /* @__PURE__ */ new Map();
+    if (tables.has("collections")) {
+      const deletedColJoin = tables.has("deletedCollections") ? "LEFT JOIN deletedCollections dc ON dc.collectionID = c.collectionID" : "";
+      const deletedColWhere = tables.has("deletedCollections") ? "AND dc.collectionID IS NULL" : "";
+      const colRows = await runner.query(
+        `SELECT c.collectionID, c.key, c.collectionName, p.key AS parentKey
+				 FROM collections c
+				 LEFT JOIN collections p ON p.collectionID = c.parentCollectionID
+				 ${deletedColJoin}
+				 WHERE c.libraryID = ${userLibraryId} ${deletedColWhere};`
+      );
+      if (tables.has("collectionItems")) {
+        const colItemRows = await runner.query(
+          `SELECT c.key AS collectionKey, i.key AS itemKey
+					 FROM collectionItems ci
+					 JOIN collections c ON c.collectionID = ci.collectionID
+					 ${deletedColJoin}
+					 JOIN items i ON i.itemID = ci.itemID
+					 ${deletedItemsJoin}
+					 WHERE c.libraryID = ${userLibraryId} ${deletedColWhere} ${notDeletedClause};`
+        );
+        for (const row of colItemRows) {
+          const collectionKey = asStr(row.collectionKey);
+          const itemKey = asStr(row.itemKey);
+          if (!collectionKey || !itemKey) continue;
+          const list = itemKeysByCollectionKey.get(collectionKey);
+          if (list) list.push(itemKey);
+          else itemKeysByCollectionKey.set(collectionKey, [itemKey]);
+        }
+      }
+      for (const row of colRows) {
+        const key = asStr(row.key);
+        if (!key) continue;
+        collections.push({
+          key,
+          name: asStr(row.collectionName),
+          parentKey: asStr(row.parentKey),
+          itemKeys: itemKeysByCollectionKey.get(key) || []
+        });
+      }
+    }
+    const attachments = [];
+    if (tables.has("itemAttachments")) {
+      const attRows = await runner.query(
+        `SELECT ia.itemID, i.key, p.key AS parentKey, ia.linkMode, ia.contentType, ia.path, i.dateAdded, i.dateModified
+				 FROM itemAttachments ia
+				 JOIN items i ON i.itemID = ia.itemID
+				 LEFT JOIN items p ON p.itemID = ia.parentItemID
+				 ${deletedItemsJoin}
+				 WHERE i.libraryID = ${userLibraryId} ${notDeletedClause};`
+      );
+      for (const row of attRows) {
+        const itemId = asNum(row.itemID);
+        const key = asStr(row.key);
+        const parentItemKey = asStr(row.parentKey);
+        if (!key || !parentItemKey) continue;
+        const itemFields = fieldsByItemId.get(itemId) || {};
+        const resolvedPath = resolveAttachmentLocalPath(
+          asStr(row.path),
+          key,
+          zoteroDataDir,
+          (...segments) => path4.join(...segments)
+        );
+        attachments.push({
+          key,
+          parentItemKey,
+          title: itemFields.title || (resolvedPath ? path4.basename(resolvedPath) : ""),
+          path: resolvedPath,
+          contentType: asStr(row.contentType),
+          dateAdded: normalizeZoteroDateToIso(asStr(row.dateAdded)),
+          dateModified: normalizeZoteroDateToIso(asStr(row.dateModified)),
+          tags: tagsByItemId.get(itemId) || [],
+          uri: `http://zotero.org/users/local/0/items/${key}`,
+          select: `zotero://select/library/items/${key}`
+        });
+      }
+    }
+    const notes = [];
+    if (tables.has("itemNotes")) {
+      const noteRows = await runner.query(
+        `SELECT n.itemID, i.key, p.key AS parentKey, n.note, i.dateAdded, i.dateModified, i.version
+				 FROM itemNotes n
+				 JOIN items i ON i.itemID = n.itemID
+				 LEFT JOIN items p ON p.itemID = n.parentItemID
+				 ${deletedItemsJoin}
+				 WHERE i.libraryID = ${userLibraryId} ${notDeletedClause};`
+      );
+      for (const row of noteRows) {
+        const itemId = asNum(row.itemID);
+        const key = asStr(row.key);
+        const parentItemKey = asStr(row.parentKey);
+        if (!key || !parentItemKey) continue;
+        notes.push({
+          key,
+          parentItemKey,
+          note: asStr(row.note),
+          dateAdded: normalizeZoteroDateToIso(asStr(row.dateAdded)),
+          dateModified: normalizeZoteroDateToIso(asStr(row.dateModified)),
+          tags: tagsByItemId.get(itemId) || [],
+          uri: `http://zotero.org/users/local/0/items/${key}`,
+          version: asNum(row.version)
+        });
+      }
+    }
+    const annotations = [];
+    if (tables.has("itemAnnotations")) {
+      const deletedParentJoin = hasDeletedItems ? "LEFT JOIN deletedItems dp ON dp.itemID = p.itemID" : "";
+      const deletedParentWhere = hasDeletedItems ? "AND dp.itemID IS NULL" : "";
+      const annRows = await runner.query(
+        `SELECT a.itemID, i.key, p.key AS parentKey, a.type, a.text, a.comment, a.color, a.pageLabel, a.sortIndex, a.position, i.dateAdded, i.dateModified, i.version
+				 FROM itemAnnotations a
+				 JOIN items i ON i.itemID = a.itemID
+				 JOIN items p ON p.itemID = a.parentItemID
+				 ${deletedItemsJoin}
+				 ${deletedParentJoin}
+				 WHERE i.libraryID = ${userLibraryId} ${notDeletedClause} ${deletedParentWhere};`
+      );
+      for (const row of annRows) {
+        const itemId = asNum(row.itemID);
+        const key = asStr(row.key);
+        const parentAttachmentKey = asStr(row.parentKey);
+        if (!key || !parentAttachmentKey) continue;
+        annotations.push({
+          key,
+          parentAttachmentKey,
+          annotationType: zoteroAnnotationTypeFromCode(asNum(row.type)),
+          text: asStr(row.text),
+          comment: asStr(row.comment),
+          color: asStr(row.color) || "#ffd400",
+          pageLabel: asStr(row.pageLabel),
+          sortIndex: asStr(row.sortIndex),
+          position: asStr(row.position),
+          dateAdded: normalizeZoteroDateToIso(asStr(row.dateAdded)),
+          dateModified: normalizeZoteroDateToIso(asStr(row.dateModified)),
+          tags: tagsByItemId.get(itemId) || [],
+          version: asNum(row.version)
+        });
+      }
+    }
+    const bbtCitationKeys = await readOptionalBbtCitationKeys(zoteroDataDir, tempDir);
+    const normalizedItems = [];
+    for (const row of rawItems) {
+      const itemID = asNum(row.itemID);
+      const itemKey = asStr(row.key);
+      const itemType = asStr(row.itemType);
+      if (!itemKey || !itemType) continue;
+      if (itemType === "attachment" || itemType === "note" || itemType === "annotation") continue;
+      normalizedItems.push({
+        itemID,
+        itemKey,
+        itemType,
+        dateAdded: normalizeZoteroDateToIso(asStr(row.dateAdded)),
+        dateModified: normalizeZoteroDateToIso(asStr(row.dateModified)),
+        version: asNum(row.version),
+        fields: fieldsByItemId.get(itemID) || {},
+        creators: creatorsByItemId.get(itemID) || [],
+        tags: tagsByItemId.get(itemID) || [],
+        collectionKeys: [],
+        uri: `http://zotero.org/users/local/0/items/${itemKey}`,
+        select: `zotero://select/library/items/${itemKey}`
+      });
+    }
+    const data = buildBibDataFromNormalized({
+      items: normalizedItems,
+      attachments,
+      notes,
+      annotations,
+      collections,
+      bbtCitationKeys,
+      sourceVersion: `zotero-sqlite:${lastModifiedIso}`
+    });
+    return {
+      data,
+      dbPath,
+      zoteroDataDir,
+      fingerprint,
+      lastModifiedIso
+    };
+  } finally {
+    runner?.close();
+    try {
+      await fs4.promises.rm(tempDir, { recursive: true, force: true });
+    } catch {
+    }
+  }
+}
+
+// src/mcp/library-service.ts
 function asString(value) {
   return typeof value === "string" ? value : "";
 }
@@ -17801,8 +19016,8 @@ function clamp(value, min, max) {
 }
 var ZoteroLibraryService = class {
   constructor(config) {
-    this.cachedBibMtimeMs = -1;
-    this.cachedBibSize = -1;
+    this.cachedSourceFingerprint = "";
+    this.cachedSourceLabel = "";
     this.cachedBibLastModified = "";
     this.cachedData = null;
     this.cachedEntries = [];
@@ -17816,18 +19031,7 @@ var ZoteroLibraryService = class {
   getConfig() {
     return this.config;
   }
-  ensureLoaded() {
-    if (!fs2.existsSync(this.config.bibPath)) {
-      throw new Error(
-        `Better BibTeX JSON file not found at "${this.config.bibPath}". Pass --bib <path> or --vault <path> (or set ZOTERO_LIB_BIB / ZOTERO_LIB_VAULT).`
-      );
-    }
-    const stat = fs2.statSync(this.config.bibPath);
-    if (this.cachedData !== null && stat.mtimeMs === this.cachedBibMtimeMs && stat.size === this.cachedBibSize) {
-      return;
-    }
-    const rawJson = fs2.readFileSync(this.config.bibPath, "utf8");
-    const data = parseBibData(rawJson);
+  indexBibData(data) {
     const { byItemKey, byKey } = buildCollectionMaps(data);
     const existingNotesByBaseName = /* @__PURE__ */ new Map();
     for (const filePath of listMarkdownFilesRecursive(this.config.exportPath)) {
@@ -17846,7 +19050,13 @@ var ZoteroLibraryService = class {
       const tags = extractTags(item);
       const abstractText = asString(item["abstractNote"]);
       const doi = asString(item["DOI"]) || asString(item["doi"]);
-      const itemCollections = byItemKey.get(item.itemKey) || [];
+      const itemCollectionsByKey = item.itemKey ? byItemKey.get(item.itemKey) || [] : [];
+      const itemCollectionsById = item.itemID !== void 0 && item.itemID !== null ? byItemKey.get(String(item.itemID)) || [] : [];
+      const itemCollectionsMap = /* @__PURE__ */ new Map();
+      for (const col of [...itemCollectionsByKey, ...itemCollectionsById]) {
+        itemCollectionsMap.set(col.key, col);
+      }
+      const itemCollections = Array.from(itemCollectionsMap.values());
       const collections = [...new Set(itemCollections.map((c) => c.name).filter(Boolean))];
       const parentCollections = [
         ...new Set(
@@ -17922,8 +19132,51 @@ var ZoteroLibraryService = class {
     this.cachedData = data;
     this.cachedEntries = entries;
     this.cachedByCiteKey = byCiteKey;
-    this.cachedBibMtimeMs = stat.mtimeMs;
-    this.cachedBibSize = stat.size;
+  }
+  async ensureLoaded() {
+    if (this.config.dataSource === "zotero-sqlite") {
+      const { dbPath } = await resolveSqliteDatabasePaths(this.config.zoteroDataDir);
+      const { fingerprint: fingerprint2, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);
+      if (this.cachedData !== null && fingerprint2 === this.cachedSourceFingerprint) {
+        return;
+      }
+      const result = await readZoteroSqliteBibData(this.config.zoteroDataDir);
+      this.indexBibData(result.data);
+      this.cachedSourceFingerprint = result.fingerprint;
+      this.cachedSourceLabel = result.dbPath;
+      this.cachedBibLastModified = result.lastModifiedIso || lastModifiedIso;
+      return;
+    }
+    if (this.config.dataSource === "zotero-local-api") {
+      const baseUrl = normalizeLocalApiBaseUrl(this.config.zoteroLocalApiUrl);
+      if (this.cachedData !== null && this.cachedSourceFingerprint) {
+        const version = await fetchZoteroLocalApiVersion(baseUrl, nodeFetchHttpGet);
+        if (version && `api:${baseUrl}:${version}` === this.cachedSourceFingerprint) {
+          return;
+        }
+      }
+      const result = await fetchZoteroLocalApiBibData(baseUrl, nodeFetchHttpGet);
+      this.indexBibData(result.data);
+      this.cachedSourceFingerprint = result.libraryVersion ? `api:${result.baseUrl}:${result.libraryVersion}` : "";
+      this.cachedSourceLabel = result.baseUrl;
+      this.cachedBibLastModified = (/* @__PURE__ */ new Date()).toISOString();
+      return;
+    }
+    if (!fs2.existsSync(this.config.bibPath)) {
+      throw new Error(
+        `Better BibTeX JSON file not found at "${this.config.bibPath}". Pass --bib <path> or --vault <path> (or switch --source to zotero-sqlite / zotero-local-api).`
+      );
+    }
+    const stat = fs2.statSync(this.config.bibPath);
+    const fingerprint = `json:${stat.mtimeMs}:${stat.size}`;
+    if (this.cachedData !== null && fingerprint === this.cachedSourceFingerprint) {
+      return;
+    }
+    const rawJson = fs2.readFileSync(this.config.bibPath, "utf8");
+    const data = parseBibData(rawJson);
+    this.indexBibData(data);
+    this.cachedSourceFingerprint = fingerprint;
+    this.cachedSourceLabel = toPosixRelative(this.config.vaultPath, this.config.bibPath);
     this.cachedBibLastModified = stat.mtime.toISOString();
   }
   toSummary(entry) {
@@ -17945,9 +19198,9 @@ var ZoteroLibraryService = class {
       zoteroNotesCount: entry.raw.notes.length
     };
   }
-  getLibraryOverview() {
-    this.ensureLoaded();
-    const { collections, tags } = this.listCollectionsAndTags();
+  async getLibraryOverview() {
+    await this.ensureLoaded();
+    const { collections, tags } = await this.listCollectionsAndTags();
     let minYear = null;
     let maxYear = null;
     let withNotes = 0;
@@ -17965,6 +19218,8 @@ var ZoteroLibraryService = class {
     }
     const itemTypes = [...typeCounts.entries()].map(([itemType, count]) => ({ itemType, count })).sort((a, b) => b.count - a.count || a.itemType.localeCompare(b.itemType));
     return {
+      dataSource: this.config.dataSource,
+      sourceLabel: this.cachedSourceLabel || toPosixRelative(this.config.vaultPath, this.config.bibPath),
       bibPath: toPosixRelative(this.config.vaultPath, this.config.bibPath),
       vaultPath: this.config.vaultPath,
       exportPath: toPosixRelative(this.config.vaultPath, this.config.exportPath),
@@ -17978,8 +19233,8 @@ var ZoteroLibraryService = class {
       bibLastModified: this.cachedBibLastModified
     };
   }
-  listCollectionsAndTags() {
-    this.ensureLoaded();
+  async listCollectionsAndTags() {
+    await this.ensureLoaded();
     const data = this.cachedData;
     const byKey = /* @__PURE__ */ new Map();
     if (data) {
@@ -18003,8 +19258,8 @@ var ZoteroLibraryService = class {
     const tags = [...tagCounts.entries()].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
     return { collections, tags };
   }
-  searchReferences(options = {}) {
-    this.ensureLoaded();
+  async searchReferences(options = {}) {
+    await this.ensureLoaded();
     const queryTokens = (options.query || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
     const tagFilter = (options.tag || "").toLowerCase().trim();
     const collectionFilter = (options.collection || "").toLowerCase().trim();
@@ -18080,8 +19335,8 @@ var ZoteroLibraryService = class {
       items: slice.map((s) => this.toSummary(s.entry))
     };
   }
-  getReferenceDetail(citeKey, options = {}) {
-    this.ensureLoaded();
+  async getReferenceDetail(citeKey, options = {}) {
+    await this.ensureLoaded();
     const normalizedKey = citeKey.trim().replace(/^@/, "").toLowerCase();
     const entry = this.cachedByCiteKey.get(normalizedKey);
     if (!entry) return null;
@@ -18132,8 +19387,8 @@ var ZoteroLibraryService = class {
       zoteroNotes
     };
   }
-  getLiteratureNote(citeKey, options = {}) {
-    this.ensureLoaded();
+  async getLiteratureNote(citeKey, options = {}) {
+    await this.ensureLoaded();
     const normalizedKey = citeKey.trim().replace(/^@/, "").toLowerCase();
     const entry = this.cachedByCiteKey.get(normalizedKey);
     if (!entry || !entry.noteAbsolutePath || !entry.noteRelativePath) {
@@ -18157,8 +19412,8 @@ var ZoteroLibraryService = class {
       content
     };
   }
-  searchLiteratureNotes(query, options = {}) {
-    this.ensureLoaded();
+  async searchLiteratureNotes(query, options = {}) {
+    await this.ensureLoaded();
     const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
     if (tokens.length === 0) {
       return { query, totalMatches: 0, returned: 0, hits: [] };
@@ -18427,7 +19682,7 @@ var ZoteroMcpServer = class {
     this.service = service;
     this.serverVersion = serverVersion;
   }
-  handleMessage(raw) {
+  async handleMessage(raw) {
     if (!isRecord(raw) || raw.jsonrpc !== "2.0" || typeof raw.method !== "string") {
       return {
         jsonrpc: "2.0",
@@ -18472,11 +19727,11 @@ var ZoteroMcpServer = class {
         case "tools/list":
           return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
         case "tools/call":
-          return { jsonrpc: "2.0", id, result: this.handleToolCall(params) };
+          return { jsonrpc: "2.0", id, result: await this.handleToolCall(params) };
         case "resources/list":
           return { jsonrpc: "2.0", id, result: { resources: RESOURCES } };
         case "resources/read":
-          return { jsonrpc: "2.0", id, result: this.handleResourceRead(params) };
+          return { jsonrpc: "2.0", id, result: await this.handleResourceRead(params) };
         default:
           return {
             jsonrpc: "2.0",
@@ -18493,7 +19748,7 @@ var ZoteroMcpServer = class {
       };
     }
   }
-  handleToolCall(params) {
+  async handleToolCall(params) {
     const name = getOptionalString(params, "name");
     if (!name) {
       return formatToolError("Missing tool name");
@@ -18502,14 +19757,14 @@ var ZoteroMcpServer = class {
     try {
       switch (name) {
         case "get_library_overview":
-          return formatToolResult(this.service.getLibraryOverview());
+          return formatToolResult(await this.service.getLibraryOverview());
         case "list_collections_and_tags":
-          return formatToolResult(this.service.listCollectionsAndTags());
+          return formatToolResult(await this.service.listCollectionsAndTags());
         case "search_references": {
           const sortByRaw = getOptionalString(args, "sortBy");
           const sortBy = sortByRaw === "relevance" || sortByRaw === "dateAdded" || sortByRaw === "year" || sortByRaw === "title" ? sortByRaw : void 0;
           return formatToolResult(
-            this.service.searchReferences({
+            await this.service.searchReferences({
               query: getOptionalString(args, "query"),
               tag: getOptionalString(args, "tag"),
               collection: getOptionalString(args, "collection"),
@@ -18526,7 +19781,7 @@ var ZoteroMcpServer = class {
         }
         case "get_reference_detail": {
           const citeKey = getRequiredString(args, "citeKey");
-          const detail = this.service.getReferenceDetail(citeKey, {
+          const detail = await this.service.getReferenceDetail(citeKey, {
             includeNotes: getOptionalBoolean(args, "includeNotes"),
             maxNoteChars: getOptionalNumber(args, "maxNoteChars")
           });
@@ -18537,7 +19792,7 @@ var ZoteroMcpServer = class {
         }
         case "get_literature_note": {
           const citeKey = getRequiredString(args, "citeKey");
-          const note = this.service.getLiteratureNote(citeKey, {
+          const note = await this.service.getLiteratureNote(citeKey, {
             offset: getOptionalNumber(args, "offset"),
             maxChars: getOptionalNumber(args, "maxChars")
           });
@@ -18551,7 +19806,7 @@ var ZoteroMcpServer = class {
         case "search_literature_notes": {
           const query = getRequiredString(args, "query");
           return formatToolResult(
-            this.service.searchLiteratureNotes(query, {
+            await this.service.searchLiteratureNotes(query, {
               limit: getOptionalNumber(args, "limit"),
               maxSnippetsPerNote: getOptionalNumber(args, "maxSnippetsPerNote")
             })
@@ -18565,7 +19820,7 @@ var ZoteroMcpServer = class {
       return formatToolError(message);
     }
   }
-  handleResourceRead(params) {
+  async handleResourceRead(params) {
     const uri = getRequiredString(params, "uri");
     if (uri === "zotero://library/overview") {
       return {
@@ -18573,13 +19828,13 @@ var ZoteroMcpServer = class {
           {
             uri,
             mimeType: "application/json",
-            text: JSON.stringify(this.service.getLibraryOverview(), null, 2)
+            text: JSON.stringify(await this.service.getLibraryOverview(), null, 2)
           }
         ]
       };
     }
     if (uri === "zotero://library/collections") {
-      const { collections } = this.service.listCollectionsAndTags();
+      const { collections } = await this.service.listCollectionsAndTags();
       return {
         contents: [
           {
@@ -18591,7 +19846,7 @@ var ZoteroMcpServer = class {
       };
     }
     if (uri === "zotero://library/tags") {
-      const { tags } = this.service.listCollectionsAndTags();
+      const { tags } = await this.service.listCollectionsAndTags();
       return {
         contents: [
           {
@@ -18620,6 +19875,7 @@ ${payload}`);
 `);
     }
   };
+  let pendingChain = Promise.resolve();
   const processJsonText = (text2) => {
     const trimmed = text2.trim();
     if (!trimmed) return;
@@ -18634,10 +19890,19 @@ ${payload}`);
       });
       return;
     }
-    const response = server.handleMessage(parsed);
-    if (response !== null) {
-      writeResponse(response);
-    }
+    pendingChain = pendingChain.then(async () => {
+      const response = await server.handleMessage(parsed);
+      if (response !== null) {
+        writeResponse(response);
+      }
+    }).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      writeResponse({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32603, message }
+      });
+    });
   };
   const drainBuffer = () => {
     while (buffer.length > 0) {

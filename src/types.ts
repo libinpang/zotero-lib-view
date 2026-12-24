@@ -1,8 +1,13 @@
 import type { TFile } from "obsidian";
 
 
+export type ZoteroDataSource = "bib-json" | "zotero-sqlite" | "zotero-local-api";
+
 export interface ZoteroLibrarySettings {
+	dataSource: ZoteroDataSource;
 	bibPath: string;
+	zoteroDataDir: string;
+	zoteroLocalApiUrl: string;
 	autoImportOnBibChange: boolean;
 	libraryTablePath: string;
 	autoExportLibraryTable: boolean;

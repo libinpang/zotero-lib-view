@@ -8,7 +8,7 @@ export const buildOptions = {
     banner: {js: "/* Generated from src/main.ts. See the repository for source. */"},
     entryPoints: ["src/main.ts"],
     bundle: true,
-    external: ["obsidian", "electron", ...builtinModules, ...builtinModules.map(name => `node:${name}`)],
+    external: ["obsidian", "electron", "node:sqlite", ...builtinModules, ...builtinModules.map(name => `node:${name}`)],
     format: "cjs",
     target: "es2018",
     supported: {"dynamic-import": false},
