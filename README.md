@@ -2,7 +2,7 @@
 
 # Zotero Lib View
 
-This project is a major enhancement of the original [bibnotes](https://github.com/stefanopagliari/bibnotes) project by Stefano Pagliari, and is maintained at [sl-works/zotero-lib-view](https://github.com/sl-works/zotero-lib-view).
+This project is a major enhancement of the original [bibnotes](https://github.com/stefanopagliari/bibnotes) project by Stefano Pagliari, and is maintained at [libinpang/zotero-lib-view](https://github.com/libinpang/zotero-lib-view).
 
 Zotero Lib View is a comprehensive tool for importing, updating, and browsing your Zotero library directly inside Obsidian. It retains the powerful note-generation and annotation-formatting workflow of the original project while adding a structured, in-app Library View designed for managing reference-to-note connections seamlessly.
 
@@ -45,7 +45,7 @@ This plugin was previously known as **bibnotes** and later **Zotero Library View
 
 ### Via BRAT
 If you have the [BRAT plugin](https://github.com/TfTHacker/obsidian42-brat/) installed:
-1. Use `sl-works/zotero-lib-view` to add it as a Beta plugin.
+1. Use `libinpang/zotero-lib-view` to add it as a Beta plugin.
 2. Enable it in the Community plugins tab.
 
 ---
