@@ -71,12 +71,21 @@ assert.equal(decodeLegacyEscapes('%u4E2D%20%FF%ZZ'), '中 \u00ff%ZZ');
         },
         workspace: {getActiveFile: () => null, getLeavesOfType: () => []},
     };
-    plugin.loadData = async () => ({lastUpdateDate: '2026-01-01T00:00:00Z', imagesCopy: false, exportPath: 42, libraryViewColumns: ['Title|title'], fieldPropertyMapping: {custom: 'label', ignored: 42}});
+    plugin.loadData = async () => ({
+        lastUpdateDate: '2026-01-01T00:00:00Z',
+        imagesCopy: false,
+        exportPath: 42,
+        libraryViewColumns: ['Title|title'],
+        libraryViewColumnWidths: {'title|Title': 385.4, Year: 12, Invalid: 'wide', Negative: -10},
+        fieldPropertyMapping: {custom: 'label', ignored: 42},
+    });
     await plugin.loadSettings();
     assert.equal(plugin.settings.lastUpdateDate.toISOString(), '2026-01-01T00:00:00.000Z');
     assert.equal(plugin.settings.exportPath, DEFAULT_SETTINGS.exportPath);
     assert.equal(plugin.settings.fieldPropertyMapping.custom, 'label');
     assert.equal(plugin.settings.fieldPropertyMapping.ignored, undefined);
+    assert.deepEqual({...plugin.settings.libraryViewColumnWidths}, {Title: 385, Year: 56});
+    assert.deepEqual({...DEFAULT_SETTINGS.libraryViewColumnWidths}, {});
     plugin.settings = {...DEFAULT_SETTINGS, exportPath: 'notes', exportTitle: '@{{citeKey}}', saveManualEdits: 'Overwrite Entire Note'};
     data.items[0].itemID = 7;
     const entries = plugin.buildLibraryEntries(data);

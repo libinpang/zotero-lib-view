@@ -121,6 +121,7 @@ export const DEFAULT_SETTINGS: ZoteroLibrarySettings = {
 	libraryTablePath: "Zotero Library Table.md",
 	autoExportLibraryTable: false,
 	libraryViewColumns: DEFAULT_LIBRARY_VIEW_COLUMNS.slice(),
+	libraryViewColumnWidths: {},
 	libraryViewSortColumn: "Added",
 	libraryViewSortDirection: "desc",
 	templateContent: templatePlain,

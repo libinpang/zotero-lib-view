@@ -829,6 +829,8 @@ export class SettingTab extends PluginSettingTab {
 
     private libraryColumnsDefinition(): SettingDefinitionList<keyof ZoteroLibrarySettings> {
         const plugin = this.plugin;
+        const normalizeColumnKey = (column: string): string =>
+            typeof plugin.normalizeLibraryColumn === "function" ? plugin.normalizeLibraryColumn(column) : column;
         return {
             type: "list",
             heading: "Library View Columns",
@@ -841,11 +843,23 @@ export class SettingTab extends PluginSettingTab {
                     const savePart = async (part: number, value: string, rebuild: boolean) => {
                         // Read live state so edits to another column are never overwritten.
                         const columns = plugin.getLibraryViewColumns().slice();
+                        const previousKey = normalizeColumnKey(columns[index]);
                         const current = columns[index].split("|");
                         current[1] = current[1] || plugin.resolveLibraryColumnField(columns[index]);
                         current[part] = value;
                         if (part === 1) current[2] = "";
-                        columns[index] = [current[0], current[1], current[2] || ""].join("|");
+                        const nextColumn = [current[0], current[1], current[2] || ""].join("|");
+                        const nextKey = normalizeColumnKey(nextColumn);
+                        columns[index] = nextColumn;
+                        const widths = plugin.settings.libraryViewColumnWidths;
+                        if (widths && previousKey !== nextKey && Object.prototype.hasOwnProperty.call(widths, previousKey)) {
+                            if (!Object.prototype.hasOwnProperty.call(widths, nextKey)) {
+                                widths[nextKey] = widths[previousKey];
+                            }
+                            if (!columns.some(col => normalizeColumnKey(col) === previousKey)) {
+                                delete widths[previousKey];
+                            }
+                        }
                         await this.saveColumns(columns, rebuild);
                     };
                     setting.addText(text => text
@@ -887,7 +901,12 @@ export class SettingTab extends PluginSettingTab {
             onDelete: index => {
                 const columns = plugin.getLibraryViewColumns().slice();
                 if (columns.length <= 1) return;
-                columns.splice(index, 1);
+                const [removed] = columns.splice(index, 1);
+                const removedKey = normalizeColumnKey(removed);
+                const widths = plugin.settings.libraryViewColumnWidths;
+                if (widths && !columns.some(col => normalizeColumnKey(col) === removedKey)) {
+                    delete widths[removedKey];
+                }
                 void this.saveColumns(columns).catch((error: unknown) => new Notice(error instanceof Error ? error.message : "Failed to save settings"));
             },
             onReorder: (from, to) => {
@@ -899,7 +918,10 @@ export class SettingTab extends PluginSettingTab {
             extraButtons: [button => button
                 .setIcon("reset")
                 .setTooltip("Reset default columns")
-                .onClick(() => { void this.saveColumns(DEFAULT_SETTINGS.libraryViewColumns.slice()).catch((error: unknown) => new Notice(error instanceof Error ? error.message : "Failed to save settings")); })],
+                .onClick(() => {
+                    plugin.settings.libraryViewColumnWidths = {};
+                    void this.saveColumns(DEFAULT_SETTINGS.libraryViewColumns.slice()).catch((error: unknown) => new Notice(error instanceof Error ? error.message : "Failed to save settings"));
+                })],
         };
     }
 }

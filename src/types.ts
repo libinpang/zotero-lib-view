@@ -12,6 +12,7 @@ export interface ZoteroLibrarySettings {
 	libraryTablePath: string;
 	autoExportLibraryTable: boolean;
 	libraryViewColumns: string[];
+	libraryViewColumnWidths: Record<string, number>;
 	libraryViewSortColumn: string;
 	libraryViewSortDirection: "asc" | "desc";
 	templateContent: string;

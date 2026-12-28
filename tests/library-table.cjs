@@ -20,6 +20,16 @@ const {
 	renderLibraryTableMarkdown,
 	resolveLibraryTableOutputPath,
 	escapeMarkdownTableCell,
+	MIN_LIBRARY_COLUMN_WIDTH,
+	MAX_LIBRARY_COLUMN_WIDTH,
+	DEFAULT_LIBRARY_COLUMN_WIDTH,
+	MAX_AUTO_LIBRARY_COLUMN_WIDTH,
+	clampLibraryColumnWidth,
+	estimateTextPixelWidth,
+	estimateLibraryColumnWidths,
+	sanitizeLibraryColumnWidths,
+	resizeLibraryColumnWidths,
+	resolveLibraryColumnWidths,
 } = bundle("src/library-table.ts");
 
 assert.equal(escapeMarkdownTableCell("A | B\nC"), "A \\| B C");
@@ -104,4 +114,105 @@ assert.equal(rows.length, 4); // header + separator + 2 data rows
 assert.match(rows[2], /\[\[References\/@alpha2026\]\].*Magnesium Alloy Immunity.*10\.1000\/alpha/);
 assert.match(rows[3], /\[\[References\/@beta2024\]\].*Bioactive Glass \\\| Part 1 Overview.*\[PDF\]\(zotero:\/\/open-pdf\/library\/items\/BPDF\).*\[Web\]\(https:\/\/example\.org\/beta\).*\[\[References\/@beta2024\\\|Note\]\]/);
 
-console.log("Passed: library table Markdown rendering, sorting, escaping, and path resolution.");
+assert.equal(clampLibraryColumnWidth(10), MIN_LIBRARY_COLUMN_WIDTH);
+assert.equal(clampLibraryColumnWidth(9999), MAX_LIBRARY_COLUMN_WIDTH);
+assert.equal(clampLibraryColumnWidth(245.6), 246);
+assert.equal(clampLibraryColumnWidth(Number.NaN), DEFAULT_LIBRARY_COLUMN_WIDTH);
+assert.equal(estimateTextPixelWidth(""), 0);
+assert.ok(estimateTextPixelWidth("中文标题测试") > estimateTextPixelWidth("Title"));
+
+const estimatedWidths = estimateLibraryColumnWidths(
+	entries,
+	["Year", "Title", "Custom|DOI|", "Empty|Missing|", "Action|Actions|"],
+	col => col,
+	col => col.split("|")[1] || col.split("|")[0],
+);
+assert.equal(estimatedWidths.length, 5);
+assert.ok(estimatedWidths[1] > estimatedWidths[0], "Longer titles should estimate wider than short years");
+assert.ok(estimatedWidths[2] > estimatedWidths[3], "Populated custom column should estimate wider than empty column");
+assert.ok(estimatedWidths[4] > estimatedWidths[0], "Actions column with buttons should estimate wider than year");
+
+const sanitizedWidths = sanitizeLibraryColumnWidths(
+	{
+		"title|Title": 410.4,
+		"Year": 20,
+		"Tags": 5000,
+		"Bad": "wide",
+		"Zero": 0,
+		"Neg": -50,
+		"__proto__": 300,
+	},
+	col => (col === "title|Title" ? "Title" : col),
+);
+assert.deepEqual({...sanitizedWidths}, {
+	Title: 410,
+	Year: MIN_LIBRARY_COLUMN_WIDTH,
+	Tags: MAX_LIBRARY_COLUMN_WIDTH,
+});
+assert.deepEqual({...sanitizeLibraryColumnWidths(null)}, {});
+assert.deepEqual({...sanitizeLibraryColumnWidths([100, 200])}, {});
+
+const autoResolvedNarrow = resolveLibraryColumnWidths(
+	["Year", "Title", "Custom|DOI|"],
+	{},
+	col => col,
+	[76, 620, 220],
+	500,
+);
+assert.equal(autoResolvedNarrow.hasCustomWidths, false);
+assert.deepEqual([...autoResolvedNarrow.widths], [76, MAX_AUTO_LIBRARY_COLUMN_WIDTH, 220]);
+assert.equal(autoResolvedNarrow.totalWidth, 76 + MAX_AUTO_LIBRARY_COLUMN_WIDTH + 220);
+
+const autoResolvedWide = resolveLibraryColumnWidths(
+	["Year", "Title", "Custom|DOI|"],
+	{},
+	col => col,
+	[76, 620, 220],
+	900,
+);
+assert.equal(autoResolvedWide.hasCustomWidths, false);
+assert.deepEqual([...autoResolvedWide.widths], [76, 604, 220]);
+assert.equal(autoResolvedWide.totalWidth, 900);
+
+const customResolved = resolveLibraryColumnWidths(
+	["Year", "Title", "Custom|DOI|"],
+	{ Title: 280 },
+	col => col,
+	[76, 620, 220],
+	900,
+);
+assert.equal(customResolved.hasCustomWidths, true);
+assert.equal(customResolved.widths[1], 280, "Explicitly resized column keeps its saved width while remaining columns fill container");
+assert.equal(customResolved.totalWidth, 900, "Table must fill full container width with zero trailing gap");
+
+const allCustomShort = resolveLibraryColumnWidths(
+	["Year", "Title", "Custom|DOI|"],
+	{ Year: 80, Title: 200, "Custom|DOI|": 120 },
+	col => col,
+	[76, 300, 150],
+	800,
+);
+assert.equal(allCustomShort.hasCustomWidths, true);
+assert.equal(allCustomShort.totalWidth, 800, "Even when all columns are custom and short, table fills full container width");
+
+const autoShortFill = resolveLibraryColumnWidths(
+	["Year", "Added"],
+	{},
+	col => col,
+	[76, 108],
+	600,
+);
+assert.equal(autoShortFill.hasCustomWidths, false);
+assert.equal(autoShortFill.totalWidth, 600, "Short auto columns fill full container width with zero right gap");
+assert.ok(autoShortFill.widths[1] > autoShortFill.widths[0], "Proportional fill preserves relative content width");
+
+const draggedNarrower = [...resizeLibraryColumnWidths([180, 80, 460, 220, 200], 2, 360, 1140)];
+assert.equal(draggedNarrower[0], 180, "Columns left of dragged handle stay locked");
+assert.equal(draggedNarrower[1], 80, "Columns left of dragged handle stay locked");
+assert.equal(draggedNarrower[2], 360, "Dragged column adopts exact target width");
+assert.equal(draggedNarrower.reduce((a, b) => a + b, 0), 1140, "Shrinking a column keeps table filling full container width");
+
+const draggedWider = [...resizeLibraryColumnWidths([180, 80, 460, 220, 200], 2, 560, 1140)];
+assert.deepEqual(draggedWider, [180, 80, 560, 220, 200], "Widening past container grows table cleanly for horizontal scrolling");
+
+console.log("Passed: library table Markdown rendering, sorting, escaping, path resolution, and full-width content-based column resizing.");

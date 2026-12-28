@@ -706,6 +706,7 @@ var DEFAULT_SETTINGS = {
   libraryTablePath: "Zotero Library Table.md",
   autoExportLibraryTable: false,
   libraryViewColumns: DEFAULT_LIBRARY_VIEW_COLUMNS.slice(),
+  libraryViewColumnWidths: {},
   libraryViewSortColumn: "Added",
   libraryViewSortDirection: "desc",
   templateContent: templatePlain,
@@ -1552,6 +1553,198 @@ function renderLibraryTableMarkdown(options) {
     ""
   ];
   return lines.join("\n");
+}
+var MIN_LIBRARY_COLUMN_WIDTH = 56;
+var MAX_LIBRARY_COLUMN_WIDTH = 1200;
+var DEFAULT_LIBRARY_COLUMN_WIDTH = 160;
+var MAX_AUTO_LIBRARY_COLUMN_WIDTH = 360;
+var MAX_AUTO_EXPAND_LIBRARY_COLUMN_WIDTH = 640;
+var CELL_HORIZONTAL_PADDING_PX = 26;
+var HEADER_EXTRA_WIDTH_PX = 48;
+var MAX_ESTIMATE_SAMPLE_ROWS = 500;
+var MAX_ESTIMATE_TEXT_CHARS = 160;
+var DISALLOWED_WIDTH_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+function clampLibraryColumnWidth(width) {
+  if (!Number.isFinite(width)) return DEFAULT_LIBRARY_COLUMN_WIDTH;
+  return Math.min(MAX_LIBRARY_COLUMN_WIDTH, Math.max(MIN_LIBRARY_COLUMN_WIDTH, Math.round(width)));
+}
+function estimateTextPixelWidth(text2) {
+  const value = String(text2 || "").trim();
+  if (value === "") return 0;
+  const sample = value.length > MAX_ESTIMATE_TEXT_CHARS ? value.slice(0, MAX_ESTIMATE_TEXT_CHARS) : value;
+  let width = 0;
+  for (let index = 0; index < sample.length; index++) {
+    const code = sample.charCodeAt(index);
+    if (code >= 11904) {
+      width += 13.5;
+    } else if (code === 32 || code === 44 || code === 45 || code === 46 || code === 47 || code === 58 || code === 59 || code === 105 || code === 108 || code === 73 || code === 49 || code === 124) {
+      width += 4.5;
+    } else if (code >= 65 && code <= 90 || code === 64 || code === 37) {
+      width += 8.6;
+    } else {
+      width += 7.4;
+    }
+  }
+  return Math.ceil(width);
+}
+function estimateActionsCellWidth(entry) {
+  const buttonWidths = [];
+  if (entry.pdfLink !== "") buttonWidths.push(48);
+  if (entry.url !== "") buttonWidths.push(52);
+  if (entry.zoteroLink !== "") buttonWidths.push(64);
+  buttonWidths.push(entry.noteFile != null ? 54 : 64);
+  const gaps = Math.max(0, buttonWidths.length - 1) * 6;
+  return buttonWidths.reduce((sum, width) => sum + width, 0) + gaps + CELL_HORIZONTAL_PADDING_PX;
+}
+function getEntryDisplayCellText(entry, field) {
+  if (field === "Obsidian Notes") {
+    return getEntryNoteTitle(entry);
+  }
+  if (field === "citationKey") return entry.citeKey;
+  if (field === "date" || field === "Year") return entry.year;
+  if (field === "itemType" || field === "Type") return entry.itemType;
+  if (field === "title" || field === "Title") return entry.title;
+  if (field === "creators" || field === "Authors") return entry.authors;
+  if (field === "publicationTitle" || field === "Publication") return entry.publication;
+  if (field === "tags" || field === "Tags") return entry.tags;
+  if (field === "collections" || field === "Collections") return entry.collections;
+  if (field === "parentCollections" || field === "Parent Collections") return entry.parentCollections;
+  if (field === "dateAdded" || field === "Added") return entry.dateAddedShort;
+  return (entry.customFieldValues || {})[field] || "";
+}
+function estimateLibraryColumnWidths(entries, columns, normalizeColumn, resolveColumnField) {
+  const sampleEntries = entries.length > MAX_ESTIMATE_SAMPLE_ROWS ? entries.slice(0, MAX_ESTIMATE_SAMPLE_ROWS) : entries;
+  return columns.map((columnString) => {
+    const normalized = normalizeColumn(columnString);
+    const label = normalized.split("|")[0] || normalized;
+    const field = resolveColumnField(normalized);
+    let maxWidth = Math.max(MIN_LIBRARY_COLUMN_WIDTH, estimateTextPixelWidth(label) + HEADER_EXTRA_WIDTH_PX);
+    for (const entry of sampleEntries) {
+      const cellWidth = field === "Actions" ? estimateActionsCellWidth(entry) : estimateTextPixelWidth(getEntryDisplayCellText(entry, field)) + CELL_HORIZONTAL_PADDING_PX;
+      if (cellWidth > maxWidth) {
+        maxWidth = cellWidth;
+      }
+    }
+    return clampLibraryColumnWidth(maxWidth);
+  });
+}
+function sanitizeLibraryColumnWidths(raw, normalizeColumn = (column) => column) {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const entries = [];
+  for (const [key, value] of Object.entries(raw)) {
+    const trimmedKey = key.trim();
+    if (trimmedKey === "" || DISALLOWED_WIDTH_KEYS.has(trimmedKey)) continue;
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) continue;
+    const normalizedKey = normalizeColumn(trimmedKey);
+    if (normalizedKey === "" || DISALLOWED_WIDTH_KEYS.has(normalizedKey)) continue;
+    entries.push([normalizedKey, clampLibraryColumnWidth(value)]);
+  }
+  return Object.fromEntries(entries);
+}
+function distributeExtraPixels(widths, extraPixels, targetIndices) {
+  if (extraPixels <= 0 || targetIndices.length === 0) return;
+  const totalWeight = targetIndices.reduce((sum, index) => sum + Math.max(1, widths[index]), 0);
+  if (totalWeight <= 0) return;
+  let remaining = Math.round(extraPixels);
+  for (const index of targetIndices) {
+    if (remaining <= 0) break;
+    const weight = Math.max(1, widths[index]);
+    const share = Math.min(remaining, Math.floor(extraPixels * weight / totalWeight));
+    widths[index] += share;
+    remaining -= share;
+  }
+  for (let offset = targetIndices.length - 1; offset >= 0 && remaining > 0; offset--) {
+    widths[targetIndices[offset]] += 1;
+    remaining -= 1;
+  }
+}
+function resolveLibraryColumnWidths(columns, savedWidths, normalizeColumn, naturalWidths, containerWidth) {
+  const widthsMap = savedWidths || {};
+  let hasCustomWidths = false;
+  const desiredExpand = [];
+  const autoIndices = [];
+  const widths = columns.map((columnString, index) => {
+    const normalized = normalizeColumn(columnString);
+    const saved = Object.prototype.hasOwnProperty.call(widthsMap, normalized) ? widthsMap[normalized] : void 0;
+    if (typeof saved === "number" && Number.isFinite(saved) && saved > 0) {
+      hasCustomWidths = true;
+      desiredExpand.push(0);
+      return clampLibraryColumnWidth(saved);
+    }
+    autoIndices.push(index);
+    const rawNatural = naturalWidths == null ? void 0 : naturalWidths[index];
+    const naturalWidth = typeof rawNatural === "number" && Number.isFinite(rawNatural) && rawNatural > 0 ? Math.max(MIN_LIBRARY_COLUMN_WIDTH, Math.ceil(rawNatural)) : DEFAULT_LIBRARY_COLUMN_WIDTH;
+    const baseWidth = clampLibraryColumnWidth(Math.min(MAX_AUTO_LIBRARY_COLUMN_WIDTH, naturalWidth));
+    const maxExpandedWidth = clampLibraryColumnWidth(Math.min(MAX_AUTO_EXPAND_LIBRARY_COLUMN_WIDTH, naturalWidth));
+    desiredExpand.push(Math.max(0, maxExpandedWidth - baseWidth));
+    return baseWidth;
+  });
+  if (typeof containerWidth === "number" && Number.isFinite(containerWidth) && containerWidth > 0 && widths.length > 0) {
+    const targetTotal = Math.floor(containerWidth);
+    const currentTotal = widths.reduce((sum, width) => sum + width, 0);
+    const extraSpace = targetTotal - currentTotal;
+    const totalDesired = desiredExpand.reduce((sum, want) => sum + want, 0);
+    if (extraSpace > 0 && totalDesired > 0) {
+      const budget = Math.min(extraSpace, totalDesired);
+      let remaining = budget;
+      desiredExpand.forEach((want, index) => {
+        if (want <= 0 || remaining <= 0) return;
+        const share = Math.min(want, remaining, Math.floor(budget * want / totalDesired));
+        widths[index] = clampLibraryColumnWidth(widths[index] + share);
+        remaining -= share;
+      });
+      for (let index = 0; index < desiredExpand.length && remaining > 0; index++) {
+        if (desiredExpand[index] <= 0) continue;
+        const maxAllowed = clampLibraryColumnWidth(Math.min(MAX_AUTO_EXPAND_LIBRARY_COLUMN_WIDTH, Math.ceil((naturalWidths == null ? void 0 : naturalWidths[index]) || DEFAULT_LIBRARY_COLUMN_WIDTH)));
+        const headroom = Math.max(0, maxAllowed - widths[index]);
+        if (headroom > 0) {
+          const extra = Math.min(headroom, remaining);
+          widths[index] = clampLibraryColumnWidth(widths[index] + extra);
+          remaining -= extra;
+        }
+      }
+    }
+    const totalAfterPass1 = widths.reduce((sum, width) => sum + width, 0);
+    const remainingGap = targetTotal - totalAfterPass1;
+    if (remainingGap > 0) {
+      const allIndices = widths.map((_, index) => index);
+      distributeExtraPixels(widths, remainingGap, autoIndices.length > 0 ? autoIndices : allIndices);
+    }
+  }
+  const totalWidth = widths.reduce((sum, width) => sum + width, 0);
+  return { hasCustomWidths, widths, totalWidth };
+}
+function resizeLibraryColumnWidths(baseWidths, columnIndex, targetWidth, containerWidth) {
+  if (baseWidths.length === 0 || columnIndex < 0 || columnIndex >= baseWidths.length) {
+    return baseWidths.slice();
+  }
+  const nextWidths = baseWidths.map((width) => Math.max(MIN_LIBRARY_COLUMN_WIDTH, Math.round(width)));
+  nextWidths[columnIndex] = clampLibraryColumnWidth(targetWidth);
+  if (typeof containerWidth === "number" && Number.isFinite(containerWidth) && containerWidth > 0) {
+    const targetTotal = Math.floor(containerWidth);
+    const sum = nextWidths.reduce((total, width) => total + width, 0);
+    const deficit = targetTotal - sum;
+    if (deficit > 0) {
+      if (columnIndex < nextWidths.length - 1) {
+        const rightIndices = [];
+        for (let index = columnIndex + 1; index < nextWidths.length; index++) {
+          rightIndices.push(index);
+        }
+        distributeExtraPixels(nextWidths, deficit, rightIndices);
+      } else if (nextWidths.length > 1) {
+        const leftIndices = [];
+        for (let index = 0; index < columnIndex; index++) {
+          leftIndices.push(index);
+        }
+        distributeExtraPixels(nextWidths, deficit, leftIndices);
+      } else {
+        nextWidths[0] += deficit;
+      }
+    }
+  }
+  return nextWidths;
 }
 
 // src/sources/zotero-normalizer.ts
@@ -4246,6 +4439,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
   }
   libraryColumnsDefinition() {
     const plugin = this.plugin;
+    const normalizeColumnKey = (column) => typeof plugin.normalizeLibraryColumn === "function" ? plugin.normalizeLibraryColumn(column) : column;
     return {
       type: "list",
       heading: "Library View Columns",
@@ -4257,11 +4451,23 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           const field = plugin.resolveLibraryColumnField(column);
           const savePart = async (part, value, rebuild) => {
             const columns = plugin.getLibraryViewColumns().slice();
+            const previousKey = normalizeColumnKey(columns[index]);
             const current = columns[index].split("|");
             current[1] = current[1] || plugin.resolveLibraryColumnField(columns[index]);
             current[part] = value;
             if (part === 1) current[2] = "";
-            columns[index] = [current[0], current[1], current[2] || ""].join("|");
+            const nextColumn = [current[0], current[1], current[2] || ""].join("|");
+            const nextKey = normalizeColumnKey(nextColumn);
+            columns[index] = nextColumn;
+            const widths = plugin.settings.libraryViewColumnWidths;
+            if (widths && previousKey !== nextKey && Object.prototype.hasOwnProperty.call(widths, previousKey)) {
+              if (!Object.prototype.hasOwnProperty.call(widths, nextKey)) {
+                widths[nextKey] = widths[previousKey];
+              }
+              if (!columns.some((col) => normalizeColumnKey(col) === previousKey)) {
+                delete widths[previousKey];
+              }
+            }
             await this.saveColumns(columns, rebuild);
           };
           setting.addText((text2) => text2.setPlaceholder("Title").setValue(parts[0]).onChange((value) => {
@@ -4311,7 +4517,12 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       onDelete: (index) => {
         const columns = plugin.getLibraryViewColumns().slice();
         if (columns.length <= 1) return;
-        columns.splice(index, 1);
+        const [removed] = columns.splice(index, 1);
+        const removedKey = normalizeColumnKey(removed);
+        const widths = plugin.settings.libraryViewColumnWidths;
+        if (widths && !columns.some((col) => normalizeColumnKey(col) === removedKey)) {
+          delete widths[removedKey];
+        }
         void this.saveColumns(columns).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
       },
       onReorder: (from, to) => {
@@ -4321,6 +4532,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
         void this.saveColumns(columns).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
       },
       extraButtons: [(button) => button.setIcon("reset").setTooltip("Reset default columns").onClick(() => {
+        plugin.settings.libraryViewColumnWidths = {};
         void this.saveColumns(DEFAULT_SETTINGS.libraryViewColumns.slice()).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
       })]
     };
@@ -4359,6 +4571,9 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     this.plugin = plugin;
     this.sortColumn = this.plugin.normalizeLibraryColumn(this.plugin.settings.libraryViewSortColumn || "Added");
     this.sortDirection = this.plugin.settings.libraryViewSortDirection || "desc";
+    this.activeResizeCleanup = null;
+    this.resizeObserver = null;
+    this.syncColumnWidthsFn = null;
   }
   getViewType() {
     return ZOTERO_LIBRARY_VIEW_TYPE;
@@ -4373,8 +4588,32 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     await this.renderLibrary();
   }
   async onClose() {
+    this.cleanupActiveResize();
+    this.cleanupResizeObserver();
+    this.syncColumnWidthsFn = null;
+  }
+  cleanupActiveResize() {
+    if (this.activeResizeCleanup != null) {
+      const cleanup = this.activeResizeCleanup;
+      this.activeResizeCleanup = null;
+      cleanup();
+    }
+  }
+  cleanupResizeObserver() {
+    if (this.resizeObserver != null) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+  }
+  syncColumnWidths() {
+    if (this.syncColumnWidthsFn != null) {
+      this.syncColumnWidthsFn();
+    }
   }
   async renderLibrary() {
+    this.cleanupActiveResize();
+    this.cleanupResizeObserver();
+    this.syncColumnWidthsFn = null;
     const container = this.contentEl;
     container.empty();
     container.addClass("zotero-lib-view");
@@ -4394,6 +4633,11 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     const searchInput = controls.createEl("input");
     searchInput.type = "search";
     searchInput.placeholder = "Search cite key, title, authors, tags...";
+    const resetWidthsButton = controls.createEl("button", {
+      text: "Reset Widths"
+    });
+    resetWidthsButton.setAttr("aria-label", "Reset all Library View column widths to default");
+    resetWidthsButton.hidden = true;
     const refreshButton = controls.createEl("button", {
       text: "Refresh"
     });
@@ -4409,9 +4653,6 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     exportTableButton.addEventListener("click", () => {
       this.plugin.runTask(this.plugin.exportLibraryTable(false));
     });
-    searchInput.oninput = () => {
-      renderRows(searchInput.value);
-    };
     const stats = container.createDiv({ cls: "zotero-library-stats" });
     const years = entries.map((entry) => Number(entry.year)).filter((year) => Number.isFinite(year));
     const tags = [...new Set(entries.flatMap((entry) => entry.tagsArray))];
@@ -4428,31 +4669,144 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
       statCard.createDiv({ cls: "zotero-library-stat-value", text: value });
     });
     const tableWrap = container.createDiv({ cls: "zotero-library-table-wrap" });
+    tableWrap.setAttr("role", "region");
+    tableWrap.setAttr("aria-label", "Zotero Library table");
+    tableWrap.setAttr("tabindex", "0");
     const table = tableWrap.createEl("table", { cls: "zotero-library-table" });
+    const colgroup = table.createEl("colgroup");
     const thead = table.createTHead();
     const headRow = thead.insertRow();
     const visibleColumns = this.plugin.getLibraryViewColumns();
+    const normalizedColumns = visibleColumns.map((columnString) => this.plugin.normalizeLibraryColumn(columnString));
     const sortIndicators = {};
+    const sortHeaders = {};
+    const colEls = [];
+    const headerCells = [];
+    const resizerEls = [];
+    let naturalWidths = estimateLibraryColumnWidths(
+      entries,
+      visibleColumns,
+      (column) => this.plugin.normalizeLibraryColumn(column),
+      (column) => this.plugin.resolveLibraryColumnField(column)
+    );
+    let hasDomMeasurement = false;
+    let currentWidths = [];
+    const applyWidthState = (widths) => {
+      currentWidths = widths.map((width) => Math.max(MIN_LIBRARY_COLUMN_WIDTH, Math.round(width)));
+      table.addClass("zotero-library-table-resized");
+      let totalWidth = 0;
+      currentWidths.forEach((width, index) => {
+        var _a;
+        colEls[index].style.width = `${width}px`;
+        (_a = resizerEls[index]) == null ? void 0 : _a.setAttr("aria-valuenow", String(width));
+        totalWidth += width;
+      });
+      const containerWidth = tableWrap.clientWidth;
+      table.style.width = containerWidth > 0 && totalWidth <= containerWidth ? "100%" : `${totalWidth}px`;
+    };
+    const measureNaturalWidthsFromDom = () => {
+      if (tableWrap.clientWidth <= 0 || headerCells.length === 0) return false;
+      table.removeClass("zotero-library-table-resized");
+      table.style.width = "";
+      colEls.forEach((colEl) => {
+        colEl.style.width = "";
+      });
+      table.addClass("zotero-library-table-measuring");
+      const measured = headerCells.map((cell) => Math.ceil(cell.getBoundingClientRect().width) + 2);
+      table.removeClass("zotero-library-table-measuring");
+      if (!measured.some((width) => width > 2)) {
+        return false;
+      }
+      naturalWidths = measured.map((width, index) => width > 2 ? width : naturalWidths[index]);
+      hasDomMeasurement = true;
+      return true;
+    };
+    const applySavedColumnWidths = () => {
+      const containerWidth = tableWrap.clientWidth > 0 ? tableWrap.clientWidth : void 0;
+      const resolved = resolveLibraryColumnWidths(
+        visibleColumns,
+        this.plugin.settings.libraryViewColumnWidths,
+        (column) => this.plugin.normalizeLibraryColumn(column),
+        naturalWidths,
+        containerWidth
+      );
+      applyWidthState(resolved.widths);
+      resetWidthsButton.hidden = !resolved.hasCustomWidths;
+    };
+    this.syncColumnWidthsFn = applySavedColumnWidths;
+    const applyColumnResizeLive = (baseWidths, index, targetWidth) => {
+      const containerWidth = tableWrap.clientWidth > 0 ? tableWrap.clientWidth : void 0;
+      const nextWidths = resizeLibraryColumnWidths(baseWidths, index, targetWidth, containerWidth);
+      applyWidthState(nextWidths);
+      return nextWidths[index];
+    };
+    const persistColumnWidth = (index, width) => {
+      const nextWidths = sanitizeLibraryColumnWidths(
+        this.plugin.settings.libraryViewColumnWidths,
+        (column) => this.plugin.normalizeLibraryColumn(column)
+      );
+      nextWidths[normalizedColumns[index]] = clampLibraryColumnWidth(width);
+      this.plugin.settings.libraryViewColumnWidths = nextWidths;
+      resetWidthsButton.hidden = false;
+      this.plugin.runTask(this.plugin.saveSettings());
+      this.plugin.syncLibraryViewColumnWidths(this);
+    };
+    const resetSingleColumnWidth = (index) => {
+      const nextWidths = sanitizeLibraryColumnWidths(
+        this.plugin.settings.libraryViewColumnWidths,
+        (column) => this.plugin.normalizeLibraryColumn(column)
+      );
+      delete nextWidths[normalizedColumns[index]];
+      this.plugin.settings.libraryViewColumnWidths = nextWidths;
+      this.plugin.runTask(this.plugin.saveSettings());
+      applySavedColumnWidths();
+      this.plugin.syncLibraryViewColumnWidths(this);
+    };
+    resetWidthsButton.addEventListener("click", () => {
+      this.cleanupActiveResize();
+      this.plugin.settings.libraryViewColumnWidths = {};
+      this.plugin.runTask(this.plugin.saveSettings());
+      applySavedColumnWidths();
+      this.plugin.syncLibraryViewColumnWidths(this);
+    });
     const updateSortIndicators = () => {
       Object.entries(sortIndicators).forEach(([column, indicator]) => {
-        indicator.setText(this.sortColumn === column ? this.sortDirection === "asc" ? "\u2191" : "\u2193" : "");
+        const isSorted = this.sortColumn === column;
+        indicator.setText(isSorted ? this.sortDirection === "asc" ? "\u2191" : "\u2193" : "");
+        const headerCell = sortHeaders[column];
+        if (headerCell) {
+          if (isSorted) {
+            headerCell.setAttr("aria-sort", this.sortDirection === "asc" ? "ascending" : "descending");
+          } else {
+            headerCell.removeAttribute("aria-sort");
+          }
+        }
       });
     };
-    visibleColumns.forEach((columnString) => {
-      const normalizedColumn = this.plugin.normalizeLibraryColumn(columnString);
+    visibleColumns.forEach((columnString, index) => {
+      const normalizedColumn = normalizedColumns[index];
       const parts = normalizedColumn.split("|");
       const label = parts[0];
-      const th = headRow.createEl("th");
-      th.addClass("zotero-library-sortable");
-      const headerLabel = th.createDiv({ cls: "zotero-library-sort-label" });
-      headerLabel.createSpan({ cls: "zotero-library-sort-text", text: label });
-      const indicator = headerLabel.createSpan({
+      const colEl = colgroup.createEl("col");
+      colEls.push(colEl);
+      const th = headRow.createEl("th", { cls: "zotero-library-sortable" });
+      th.setAttr("scope", "col");
+      headerCells.push(th);
+      sortHeaders[normalizedColumn] = th;
+      const sortButton = th.createEl("button", {
+        cls: "zotero-library-sort-button",
+        attr: {
+          type: "button",
+          "aria-description": "Sortable"
+        }
+      });
+      sortButton.createSpan({ cls: "zotero-library-sort-text", text: label });
+      const indicator = sortButton.createSpan({
         cls: "zotero-library-sort-indicator",
-        text: this.sortColumn === normalizedColumn ? this.sortDirection === "asc" ? "\u2191" : "\u2193" : ""
+        text: this.sortColumn === normalizedColumn ? this.sortDirection === "asc" ? "\u2191" : "\u2193" : "",
+        attr: { "aria-hidden": "true" }
       });
       sortIndicators[normalizedColumn] = indicator;
-      th.setAttr("role", "button");
-      th.setAttr("tabindex", "0");
       const sortHandler = () => {
         if (this.sortColumn === normalizedColumn) {
           this.sortDirection = this.sortDirection === "asc" ? "desc" : "asc";
@@ -4469,12 +4823,112 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
         updateSortIndicators();
         renderRows(searchInput.value);
       };
-      th.addEventListener("click", sortHandler);
-      th.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          sortHandler();
+      sortButton.addEventListener("click", sortHandler);
+      const resizer = th.createDiv({
+        cls: "zotero-library-col-resizer",
+        attr: {
+          role: "separator",
+          "aria-orientation": "vertical",
+          tabindex: "0",
+          "aria-label": `Resize ${label} column`,
+          "aria-valuemin": String(MIN_LIBRARY_COLUMN_WIDTH),
+          "aria-valuemax": String(MAX_LIBRARY_COLUMN_WIDTH),
+          title: "Drag to resize column. Double-click to reset width."
         }
+      });
+      resizerEls.push(resizer);
+      resizer.addEventListener("click", (event) => {
+        event.stopPropagation();
+      });
+      resizer.addEventListener("dblclick", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        resetSingleColumnWidth(index);
+      });
+      resizer.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          event.stopPropagation();
+          const step = event.shiftKey ? 48 : 16;
+          const delta = event.key === "ArrowLeft" ? -step : step;
+          const nextWidth = applyColumnResizeLive(currentWidths.slice(), index, currentWidths[index] + delta);
+          persistColumnWidth(index, nextWidth);
+        } else if (event.key === "Home" || event.key === "Backspace" || event.key === "Delete") {
+          event.preventDefault();
+          event.stopPropagation();
+          resetSingleColumnWidth(index);
+        }
+      });
+      resizer.addEventListener("pointerdown", (event) => {
+        if (event.pointerType === "mouse" && event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.cleanupActiveResize();
+        const startX = event.clientX;
+        const startWidths = currentWidths.slice();
+        const startWidth = startWidths[index];
+        let pendingWidth = startWidth;
+        let rafId = null;
+        let didMove = false;
+        const pointerId = event.pointerId;
+        const ownerDoc = th.ownerDocument;
+        const ownerWin = ownerDoc.defaultView || window;
+        resizer.addClass("is-resizing");
+        th.addClass("is-resizing");
+        tableWrap.addClass("is-resizing");
+        ownerDoc.body.addClass("zotero-library-col-resizing");
+        try {
+          resizer.setPointerCapture(pointerId);
+        } catch (e) {
+        }
+        const onPointerMove = (moveEvent) => {
+          const delta = moveEvent.clientX - startX;
+          if (Math.abs(delta) >= 1) {
+            didMove = true;
+          }
+          pendingWidth = clampLibraryColumnWidth(startWidth + delta);
+          if (rafId === null) {
+            rafId = ownerWin.requestAnimationFrame(() => {
+              rafId = null;
+              applyColumnResizeLive(startWidths, index, pendingWidth);
+            });
+          }
+        };
+        const finishCleanup = () => {
+          if (rafId !== null) {
+            ownerWin.cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          ownerWin.removeEventListener("pointermove", onPointerMove);
+          ownerWin.removeEventListener("pointerup", onPointerUp);
+          ownerWin.removeEventListener("pointercancel", onPointerCancel);
+          resizer.removeClass("is-resizing");
+          th.removeClass("is-resizing");
+          tableWrap.removeClass("is-resizing");
+          ownerDoc.body.removeClass("zotero-library-col-resizing");
+          try {
+            if (resizer.hasPointerCapture(pointerId)) {
+              resizer.releasePointerCapture(pointerId);
+            }
+          } catch (e) {
+          }
+          this.activeResizeCleanup = null;
+        };
+        const onPointerUp = () => {
+          finishCleanup();
+          const finalWidth = applyColumnResizeLive(startWidths, index, pendingWidth);
+          if (didMove || finalWidth !== startWidth) {
+            persistColumnWidth(index, finalWidth);
+          }
+        };
+        const onPointerCancel = () => {
+          finishCleanup();
+          applyWidthState(startWidths);
+        };
+        this.activeResizeCleanup = finishCleanup;
+        ownerWin.addEventListener("pointermove", onPointerMove);
+        ownerWin.addEventListener("pointerup", onPointerUp);
+        ownerWin.addEventListener("pointercancel", onPointerCancel);
       });
     });
     const tbody = table.createTBody();
@@ -4558,26 +5012,26 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
           }
           if (field === "Actions") {
             const actionsCell = row.insertCell();
-            actionsCell.addClass("zotero-library-actions");
+            const actionsWrap = actionsCell.createDiv({ cls: "zotero-library-actions" });
             if (entry.pdfLink !== "") {
-              const pdfButton = actionsCell.createEl("button", { text: "PDF" });
+              const pdfButton = actionsWrap.createEl("button", { text: "PDF" });
               pdfButton.addEventListener("click", () => {
                 openEntryPdf(entry);
               });
             }
             if (entry.url !== "") {
-              const webButton = actionsCell.createEl("button", { text: "Web" });
+              const webButton = actionsWrap.createEl("button", { text: "Web" });
               webButton.addEventListener("click", () => {
                 window.open(entry.url, "_blank");
               });
             }
             if (entry.zoteroLink !== "") {
-              const zoteroButton = actionsCell.createEl("button", { text: "Zotero" });
+              const zoteroButton = actionsWrap.createEl("button", { text: "Zotero" });
               zoteroButton.addEventListener("click", () => {
                 window.open(entry.zoteroLink, "_blank");
               });
             }
-            const noteButton = actionsCell.createEl("button", { text: entry.noteFile != void 0 ? "Note" : "Create" });
+            const noteButton = actionsWrap.createEl("button", { text: entry.noteFile != void 0 ? "Note" : "Create" });
             noteButton.addEventListener("click", () => {
               this.plugin.runTask(this.plugin.openOrCreateLibraryEntryNote(entry));
             });
@@ -4592,6 +5046,27 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     };
     updateSortIndicators();
     renderRows("");
+    measureNaturalWidthsFromDom();
+    applySavedColumnWidths();
+    let lastContainerWidth = tableWrap.clientWidth;
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(() => {
+        if (this.activeResizeCleanup != null) return;
+        const nextContainerWidth = tableWrap.clientWidth;
+        if (nextContainerWidth <= 0) return;
+        if (!hasDomMeasurement) {
+          measureNaturalWidthsFromDom();
+          lastContainerWidth = nextContainerWidth;
+          applySavedColumnWidths();
+          return;
+        }
+        if (Math.abs(nextContainerWidth - lastContainerWidth) >= 2) {
+          lastContainerWidth = nextContainerWidth;
+          applySavedColumnWidths();
+        }
+      });
+      this.resizeObserver.observe(tableWrap);
+    }
   }
 };
 var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
@@ -4689,7 +5164,11 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   }
   async loadSettings() {
     const saved = await this.loadData();
-    this.settings = { ...DEFAULT_SETTINGS, libraryViewColumns: [...DEFAULT_SETTINGS.libraryViewColumns] };
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      libraryViewColumns: [...DEFAULT_SETTINGS.libraryViewColumns],
+      libraryViewColumnWidths: {}
+    };
     if (isRecord(saved)) {
       for (const key of Object.keys(DEFAULT_SETTINGS)) {
         const defaultValue = DEFAULT_SETTINGS[key];
@@ -4697,6 +5176,11 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
         if (key === "lastUpdateDate" && typeof value === "string") {
           const date = new Date(value);
           if (!Number.isNaN(date.getTime())) this.settings.lastUpdateDate = date;
+        } else if (key === "libraryViewColumnWidths") {
+          this.settings.libraryViewColumnWidths = sanitizeLibraryColumnWidths(
+            value,
+            (column) => this.normalizeLibraryColumn(column)
+          );
         } else if (Array.isArray(defaultValue)) {
           if (Array.isArray(value) && value.every((item) => typeof item === "string"))
             Object.defineProperty(this.settings, key, { value: [...value], writable: true, enumerable: true, configurable: true });
@@ -4815,6 +5299,14 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     for (const leaf of leaves) {
       if (leaf.view instanceof ZoteroLibraryView) {
         await leaf.view.renderLibrary();
+      }
+    }
+  }
+  syncLibraryViewColumnWidths(sourceView) {
+    const leaves = this.app.workspace.getLeavesOfType(ZOTERO_LIBRARY_VIEW_TYPE);
+    for (const leaf of leaves) {
+      if (leaf.view instanceof ZoteroLibraryView && leaf.view !== sourceView) {
+        leaf.view.syncColumnWidths();
       }
     }
   }
