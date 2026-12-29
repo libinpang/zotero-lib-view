@@ -30,9 +30,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// node_modules/color-classifier/color-classifier.js
+// ../../../../../../Local/vibe-coding/ob-vibe/.obsidian/plugins/zotero-lib-view/node_modules/color-classifier/color-classifier.js
 var require_color_classifier = __commonJS({
-  "node_modules/color-classifier/color-classifier.js"(exports, module2) {
+  "../../../../../../Local/vibe-coding/ob-vibe/.obsidian/plugins/zotero-lib-view/node_modules/color-classifier/color-classifier.js"(exports, module2) {
     (function(global, factory) {
       typeof exports === "object" && typeof module2 !== "undefined" ? module2.exports = factory() : typeof define === "function" && define.amd ? define(factory) : global.ColorClassifier = factory();
     })(exports, function() {
@@ -2819,7 +2819,7 @@ async function readZoteroSqliteBibData(configuredPath) {
 var import_color_classifier = __toESM(require_color_classifier());
 var import_obsidian5 = require("obsidian");
 
-// node_modules/turndown/lib/turndown.browser.es.js
+// ../../../../../../Local/vibe-coding/ob-vibe/.obsidian/plugins/zotero-lib-view/node_modules/turndown/lib/turndown.browser.es.js
 function extend(destination) {
   for (var i = 1; i < arguments.length; i++) {
     var source = arguments[i];
