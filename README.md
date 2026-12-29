@@ -344,7 +344,7 @@ When updating an existing note, you can decide whether to:
 ## Credits
 
 - This plugin is a fork of [bibnotes](https://github.com/stefanopagliari/bibnotes) by Stefano Pagliari.
-- Maintained and enhanced by [libinpang](https://github.com/sl-works/zotero-lib-view).
+- Maintained and enhanced by [libinpang/zotero-lib-view](https://github.com/libinpang/zotero-lib-view).
 
 ---
 
