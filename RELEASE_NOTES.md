@@ -1,1 +1,5 @@
-- Fix the README repository link to point to libinpang/zotero-lib-view.
+- Redesign the Library view header, toolbar, search controls, and table styling, and refine column resizing so the final column cleanly absorbs remaining width.
+- Add direct PDF opening from the Library view for vault PDFs, local desktop PDF attachment paths, and Zotero reader links.
+- Extract shared note filename resolution and citation key candidate lookup (native citation key, `Extra` `Citation Key:`, Better BibTeX, and item key), with note path conflict and ownership safeguards.
+- Detect note folder changes in the companion MCP server so newly created, moved, or deleted notes refresh without waiting for Zotero source changes.
+- Expand regression and Library view test coverage.
