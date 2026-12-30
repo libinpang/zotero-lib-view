@@ -83,13 +83,13 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "BetterBibTex Json File",
-                        desc: "Add relative path from the vault folder to the *BetterBibTex Json* file to be imported. For instance, add `library.json` if the file (library.json) is in the root folder. Instead, if the file is in a subfolder, specify first the subfolder followed by the name of the file (e.g. 'zotero/library.json' if the json file is located in a subfolder of your vault called 'zotero') ",
+                        name: "Better BibTeX JSON File",
+                        desc: "Relative path from your vault root to the Better BibTeX JSON file (for example, library.json or zotero/library.json).",
                         visible: () => ((this.plugin.settings.dataSource || "bib-json") === "bib-json"),
                         control: {
                             type: "file",
                             key: "bibPath",
-                            placeholder: "/path/to/BetterBibTex.json",
+                            placeholder: "zotero/library.json",
                             filter: file => file.extension.toLowerCase() === "json",
                         },
                     },
@@ -115,7 +115,7 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "Auto Import on Library Change",
-                        desc: "Automatically update related notes when the BetterBibTex JSON file or Zotero SQLite database changes.",
+                        desc: "Automatically update related notes when the Better BibTeX JSON file or Zotero SQLite database changes.",
                         control: {
                             type: "toggle",
                             key: "autoImportOnBibChange",
@@ -150,7 +150,7 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "Auto Export Library Table",
-                        desc: "Automatically regenerate the Markdown library table whenever your BetterBibTex JSON, literature notes, or Library View sort order changes.",
+                        desc: "Automatically regenerate the Markdown library table whenever your Better BibTeX JSON, literature notes, or Library View sort order changes.",
                         control: {
                             type: "toggle",
                             key: "autoExportLibraryTable",
@@ -158,7 +158,7 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "MCP Server (stdio / Node CLI)",
-                        desc: "Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library and Obsidian literature notes without opening Obsidian. Automatically uses your selected Data Source (BBT JSON, Zotero SQLite, or Zotero Local API) from data.json. Exposes tools: get_library_overview, list_collections_and_tags, search_references, get_reference_detail, get_literature_note, search_literature_notes. Optional CLI flags: --vault, --source, --bib, --zotero-dir, --local-api-url, --export-path, --export-title.",
+                        desc: "Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library and Obsidian literature notes using your configured Data Source.",
                         render: setting => {
                             const serverPath = this.resolveMcpServerScriptPath();
                             const mcpConfigJson = JSON.stringify(
@@ -175,6 +175,7 @@ export class SettingTab extends PluginSettingTab {
                             );
                             const claudeCliCommand = `claude mcp add zotero-lib-view -- node "${serverPath}"`;
 
+                            setting.settingEl.addClass("zotero-mcp-setting-item");
                             setting.addButton(button => button
                                 .setButtonText("Copy MCP JSON")
                                 .setCta()
@@ -188,8 +189,19 @@ export class SettingTab extends PluginSettingTab {
                                     void this.copyTextToClipboard(claudeCliCommand, "Copied Claude Code CLI command to clipboard.");
                                 }));
 
-                            const previewEl = setting.descEl.createEl("pre", { cls: "zotero-mcp-config-preview" });
+                            const previewEl = setting.settingEl.createEl("pre", { cls: "zotero-mcp-config-preview" });
                             previewEl.createEl("code", { text: mcpConfigJson });
+
+                            const metaEl = setting.settingEl.createDiv({ cls: "zotero-mcp-meta" });
+                            metaEl.createSpan({ cls: "zotero-mcp-meta-label", text: "Tools: " });
+                            metaEl.createSpan({
+                                text: "get_library_overview, list_collections_and_tags, search_references, get_reference_detail, get_literature_note, search_literature_notes",
+                            });
+                            metaEl.createEl("br");
+                            metaEl.createSpan({ cls: "zotero-mcp-meta-label", text: "Optional CLI flags: " });
+                            metaEl.createSpan({
+                                text: "--vault, --source, --bib, --zotero-dir, --local-api-url, --export-path, --export-title",
+                            });
                         },
                     },
                 ],
@@ -198,10 +210,11 @@ export class SettingTab extends PluginSettingTab {
             {
                 type: "group",
                 heading: "Export Notes",
+                cls: "zotero-settings-export",
                 items: [
                     {
                         name: "Export Path",
-                        desc: "Add the relative path to the folder inside your vault where the notes will be exported",
+                        desc: "Relative path to the folder inside your vault where notes will be exported.",
                         control: {
                             type: "folder",
                             key: "exportPath",
@@ -211,7 +224,7 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "Note Title",
-                        desc: "Select the format of the title of the note. Possible values include: {{citeKey}}, {{title}}, {{author}},{{authorInitials}}, {{authorFullName}} {{year}}",
+                        desc: "Format for exported note titles. Supported placeholders: {{citeKey}}, {{title}}, {{author}}, {{authorInitials}}, {{authorFullName}}, {{year}}.",
                         control: {
                             type: "text",
                             key: "exportTitle",
@@ -238,7 +251,7 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "Missing Fields",
-                        desc: "Fields that are present in the template but missing from the selected field.",
+                        desc: "Choose how template placeholders are handled when a field is missing from an entry.",
                         control: {
                             type: "dropdown",
                             key: "missingfield",
@@ -246,32 +259,35 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "Replacement for missing fields",
+                        name: "Missing Field Replacement",
                         visible: () => (this.plugin.settings.missingfield === "Replace with custom text"),
                         control: {
                             type: "text",
                             key: "missingfieldreplacement",
+                            placeholder: "NA",
                         },
                     },
                     {
                         name: "Multiple Entries Divider",
-                        desc: "Type the character or expression that should separate multiple values when found in the same field (e.g. authors, editors, tags, collections).",
+                        desc: "Character or expression separating multiple values in the same field (e.g. authors, editors, tags, collections).",
                         control: {
-                            type: "textarea",
+                            type: "text",
                             key: "multipleFieldsDivider",
+                            placeholder: ";",
                         },
                     },
                     {
                         name: "Format Names",
-                        desc: "Specify how the names of the authors/editors should be exported. Accepted values are {{firstName}}, {{lastName}} and {{firstNameInitials}}",
+                        desc: "Format for exported author and editor names. Supported placeholders: {{firstName}}, {{lastName}}, {{firstNameInitials}}.",
                         control: {
-                            type: "textarea",
+                            type: "text",
                             key: "nameFormat",
+                            placeholder: "{{lastName}}, {{firstName}}",
                         },
                     },
                     {
                         name: "Save Manual Edits",
-                        desc: "Select \"Yes\" to preserve the manual edits made to the previously extracted note (e.g. block references, comments added manually, fixed typos) when this is updated. Select \"No\" to overwrite any manual change to the extracted annotation when this is updated.",
+                        desc: "Choose whether updating an existing note preserves the entire note, preserves only a selected section, or overwrites the entire note.",
                         control: {
                             type: "dropdown",
                             key: "saveManualEdits",
@@ -280,7 +296,7 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "Start - Save Manual Edits",
-                        desc: "Define string (e.g. '## Notes') in the template starting from where updating the note will not overwrite the existing text. If field is left empty, the value will be set to the beginning of the note",
+                        desc: "Marker string (e.g. '## Notes') where the preserved section starts. Leave blank to start at the beginning of the note.",
                         visible: () => (this.plugin.settings.saveManualEdits == "Select Section"),
                         control: {
                             type: "text",
@@ -289,7 +305,7 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "End - Save Manual Edits",
-                        desc: "Define string (e.g. '## Notes') in the template until where updating the note will not overwrite the existing text. If field is left empty, the value will be set to the end of the note",
+                        desc: "Marker string (e.g. '## Notes') where the preserved section ends. Leave blank to continue until the end of the note.",
                         visible: () => (this.plugin.settings.saveManualEdits == "Select Section"),
                         control: {
                             type: "text",
@@ -304,7 +320,7 @@ export class SettingTab extends PluginSettingTab {
                 items: [
                     {
                         name: "Update Existing/All Notes",
-                        desc: "Select whether to create new notes that are missing from Obsidian but present/modified within Zotero when runing the Update Library command",
+                        desc: "Choose whether to create new notes that exist in Zotero but are missing from Obsidian when running the Update Library command.",
                         control: {
                             type: "dropdown",
                             key: "updateLibrary",
@@ -316,10 +332,11 @@ export class SettingTab extends PluginSettingTab {
             {
                 type: "group",
                 heading: "In-text Citations",
+                cls: "zotero-settings-compact-textareas",
                 items: [
                     {
                         name: "End of Highlight Citation Format",
-                        desc: "Select the style of the reference added next to the highlights and figures extracted from the PDF. This feature is for now available only for sources extracted from Zotero",
+                        desc: "Style of the reference added next to highlights and figures extracted from the PDF (Zotero sources only).",
                         control: {
                             type: "dropdown",
                             key: "highlightCitationsFormat",
@@ -328,18 +345,20 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "Create Link to the Highlight Page in the PDF",
-                        desc: "If enabled, a link will be created at the end of the extracted highlights or figures to the original page of the PDF in the Zotero reader",
+                        desc: "Add a link at the end of extracted highlights or figures pointing back to the PDF page in the Zotero reader.",
                         control: {
                             type: "toggle",
                             key: "highlightCitationsLink",
                         },
                     },
                     {
-                        name: "Structure of the extracted highlights/comments/tag",
-                        desc: "Placeholder include {{highlight}}, {{comment}}, {{tag}}",
+                        name: "Highlight, Comment, and Tag Format",
+                        desc: "Placeholders include {{highlight}}, {{comment}}, and {{tag}}.",
                         control: {
                             type: "textarea",
                             key: "highlightExportTemplate",
+                            rows: 2,
+                            placeholder: "{{highlight}} {{comment}} {{tag}}",
                         },
                     },
                 ],
@@ -347,10 +366,11 @@ export class SettingTab extends PluginSettingTab {
             {
                 type: "group",
                 heading: "Highlights",
+                cls: "zotero-settings-compact-textareas",
                 items: [
                     {
                         name: "Double Spaced",
-                        desc: "Set toggle to on to add an empty space between different highlights",
+                        desc: "Add an empty line between extracted highlights.",
                         control: {
                             type: "toggle",
                             key: "isDoubleSpaced",
@@ -378,14 +398,14 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "Highlighted (markdown)",
+                        name: "Highlighted (Markdown)",
                         control: {
                             type: "toggle",
                             key: "isHighlightHighlighted",
                         },
                     },
                     {
-                        name: "Highlighted (original colour)",
+                        name: "Highlighted (Original Color)",
                         control: {
                             type: "toggle",
                             key: "isHighlightColoured",
@@ -406,17 +426,21 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "Custom text before all highlights",
+                        name: "Custom Text Before Highlights",
                         control: {
                             type: "textarea",
                             key: "highlightCustomTextBefore",
+                            rows: 2,
+                            placeholder: "Optional prefix",
                         },
                     },
                     {
-                        name: "Custom text after all highlights",
+                        name: "Custom Text After Highlights",
                         control: {
                             type: "textarea",
                             key: "highlightCustomTextAfter",
+                            rows: 2,
+                            placeholder: "Optional suffix",
                         },
                     },
                 ],
@@ -424,6 +448,7 @@ export class SettingTab extends PluginSettingTab {
             {
                 type: "group",
                 heading: "Comments",
+                cls: "zotero-settings-compact-textareas",
                 items: [
                     {
                         name: "Quotation Marks",
@@ -447,14 +472,14 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "Highlighted (markdown)",
+                        name: "Highlighted (Markdown)",
                         control: {
                             type: "toggle",
                             key: "isCommentHighlighted",
                         },
                     },
                     {
-                        name: "Highlighted (original colour)",
+                        name: "Highlighted (Original Color)",
                         control: {
                             type: "toggle",
                             key: "isCommentColoured",
@@ -475,17 +500,21 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "Custom text before all comments",
+                        name: "Custom Text Before Comments",
                         control: {
                             type: "textarea",
                             key: "commentCustomTextBefore",
+                            rows: 2,
+                            placeholder: "Optional prefix",
                         },
                     },
                     {
-                        name: "Custom text after all comments",
+                        name: "Custom Text After Comments",
                         control: {
                             type: "textarea",
                             key: "commentCustomTextAfter",
+                            rows: 2,
+                            placeholder: "Optional suffix",
                         },
                     },
                 ],
@@ -493,9 +522,10 @@ export class SettingTab extends PluginSettingTab {
             {
                 type: "group",
                 heading: "Tags",
+                cls: "zotero-settings-compact-textareas",
                 items: [
                     {
-                        name: "Hash sign (#)",
+                        name: "Hash Sign (#)",
                         control: {
                             type: "toggle",
                             key: "isTagHash",
@@ -523,14 +553,14 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "Highlighted (markdown)",
+                        name: "Highlighted (Markdown)",
                         control: {
                             type: "toggle",
                             key: "isTagHighlighted",
                         },
                     },
                     {
-                        name: "Highlighted (original colour)",
+                        name: "Highlighted (Original Color)",
                         control: {
                             type: "toggle",
                             key: "isTagColoured",
@@ -551,17 +581,21 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "Custom text before each individual tag",
+                        name: "Custom Text Before Each Tag",
                         control: {
                             type: "textarea",
                             key: "tagCustomTextBefore",
+                            rows: 2,
+                            placeholder: "#",
                         },
                     },
                     {
-                        name: "Custom text after each individual tag",
+                        name: "Custom Text After Each Tag",
                         control: {
                             type: "textarea",
                             key: "tagCustomTextAfter",
+                            rows: 2,
+                            placeholder: "Optional suffix",
                         },
                     },
                 ],
@@ -569,6 +603,7 @@ export class SettingTab extends PluginSettingTab {
             {
                 type: "group",
                 heading: "Additional Transformations",
+                cls: "zotero-settings-group-intro",
                 items: [
                     { name: "Transformation triggers", desc: "Enter a character or word to recognize at the beginning of a comment. Matching comments or highlights receive the selected transformation." },
                     {
@@ -576,6 +611,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "keyH1",
+                            placeholder: "#",
                             validate: value => this.validateTransformation("keyH1", value),
                         },
                     },
@@ -584,6 +620,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "keyH2",
+                            placeholder: "##",
                             validate: value => this.validateTransformation("keyH2", value),
                         },
                     },
@@ -601,6 +638,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "keyH4",
+                            placeholder: "####",
                             validate: value => this.validateTransformation("keyH4", value),
                         },
                     },
@@ -609,6 +647,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "keyH5",
+                            placeholder: "#####",
                             validate: value => this.validateTransformation("keyH5", value),
                         },
                     },
@@ -617,38 +656,42 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "keyH6",
+                            placeholder: "######",
                             validate: value => this.validateTransformation("keyH6", value),
                         },
                     },
                     {
-                        name: "Append highlight to the end of the previous one",
+                        name: "Append to Previous Highlight",
                         control: {
                             type: "text",
                             key: "keyMergeAbove",
+                            placeholder: "+",
                             validate: value => this.validateTransformation("keyMergeAbove", value),
                         },
                     },
                     {
-                        name: "Place comment before the highlight",
+                        name: "Place Comment Before Highlight",
                         control: {
                             type: "text",
                             key: "keyCommentPrepend",
+                            placeholder: "%",
                             validate: value => this.validateTransformation("keyCommentPrepend", value),
                         },
                     },
                     {
-                        name: "Always place comments before highlights",
-                        desc: "Always place the comment made to an highlight before the text of the highlight",
+                        name: "Always Place Comments Before Highlights",
+                        desc: "Always place the comment for a highlight before the highlighted text.",
                         control: {
                             type: "toggle",
                             key: "commentPrependDefault",
                         },
                     },
                     {
-                        name: "Transform the highlight/comment into a task",
+                        name: "Convert to Task",
                         control: {
                             type: "text",
                             key: "keyTask",
+                            placeholder: "todo",
                             validate: value => this.validateTransformation("keyTask", value),
                         },
                     },
@@ -657,13 +700,15 @@ export class SettingTab extends PluginSettingTab {
             {
                 type: "group",
                 heading: "Highlight Color",
+                cls: "zotero-settings-group-intro",
                 items: [
-                    { name: "Color transformations", desc: 'Use {{highlight}} with custom text, H1–H6 for headings, AddToAbove to append, Keyword to collect keywords, or Todo to create a task.' },
+                    { name: "Color transformations", desc: "Use {{highlight}} with custom text, H1–H6 for headings, AddToAbove to append, Keyword to collect keywords, or Todo to create a task." },
                     {
                         name: "Yellow",
                         control: {
                             type: "text",
                             key: "colourYellowText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -671,6 +716,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourRedText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -678,6 +724,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourGreenText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -685,6 +732,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourBlueText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -692,6 +740,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourPurpleText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -699,6 +748,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourBlackText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -706,6 +756,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourWhiteText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -713,6 +764,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourGrayText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -720,6 +772,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourOrangeText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -727,6 +780,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourCyanText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -734,6 +788,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourMagentaText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                     {
@@ -741,6 +796,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourCustomHexValue",
+                            placeholder: "#999999",
                         },
                     },
                     {
@@ -748,6 +804,7 @@ export class SettingTab extends PluginSettingTab {
                         control: {
                             type: "text",
                             key: "colourCustomHexText",
+                            placeholder: "{{highlight}}",
                         },
                     },
                 ],
@@ -758,7 +815,7 @@ export class SettingTab extends PluginSettingTab {
                 items: [
                     {
                         name: "Import Images",
-                        desc: "This option is available only for notes extracted using the Zotero native PDF reader",
+                        desc: "Available only for notes extracted using the native Zotero PDF reader.",
                         control: {
                             type: "toggle",
                             key: "imagesImport",
@@ -766,15 +823,16 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "Zotero Local Folder",
-                        desc: "Add the path on your computer where Zotero's data is stored (e.g. \"/Users/yourusername/Zotero/storage\"). This field is required only when this is different from the folder where the PDF files are stored. To retrieve this information, open Zotero --> Preferences --> Advanced --> Files and Folder, and copy the \"data directory location\", followed by the subdirectory \"/storage\"",
+                        desc: "Path to Zotero's storage folder (e.g. \"/Users/yourusername/Zotero/storage\"). Required only when it differs from your PDF folder. Find the data directory location under Zotero → Preferences → Advanced → Files and Folders and append \"/storage\".",
                         control: {
                             type: "text",
                             key: "zoteroStoragePathManual",
+                            placeholder: "~/Zotero/storage",
                         },
                     },
                     {
-                        name: "Copy the Image into the Obsidian Vault",
-                        desc: "If this option is selected, images selected through the Zotero reader will be copied into the Vault. If this option is not selected, the note will link to the file stored in Zotero/storage",
+                        name: "Copy Images into Vault",
+                        desc: "When enabled, images extracted through the Zotero reader are copied into the vault; otherwise notes link directly to files in Zotero/storage.",
                         visible: () => (this.plugin.settings.imagesImport),
                         control: {
                             type: "toggle",
@@ -783,7 +841,7 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "Image Import Path",
-                        desc: "Add the relative path to the folder inside your vault where the image will be copied",
+                        desc: "Relative path to the folder inside your vault where images will be copied.",
                         visible: () => (this.plugin.settings.imagesImport) && (this.plugin.settings.imagesCopy),
                         control: {
                             type: "folder",
@@ -793,7 +851,7 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     {
-                        name: "Position of Comment to an Image",
+                        name: "Image Comment Position",
                         visible: () => (this.plugin.settings.imagesImport),
                         control: {
                             type: "dropdown",
@@ -809,7 +867,7 @@ export class SettingTab extends PluginSettingTab {
                 items: [
                     {
                         name: "Activate Debug Mode",
-                        desc: "Activating this option will print the console logs of each entry exported in a text file to faciliate debugging.",
+                        desc: "Write console logs for each exported entry to a text file to facilitate debugging.",
                         control: {
                             type: "toggle",
                             key: "debugMode",
@@ -834,10 +892,11 @@ export class SettingTab extends PluginSettingTab {
         return {
             type: "list",
             heading: "Library View Columns",
+            cls: "zotero-library-columns-list",
             items: plugin.getLibraryViewColumns().map((column, index) => ({
                 name: `Column ${index + 1}`,
-                desc: "Title, source field, and optional sub-property.",
                 render: setting => {
+                    setting.settingEl.addClass("zotero-library-column-row");
                     const parts = column.split("|");
                     const field = plugin.resolveLibraryColumnField(column);
                     const savePart = async (part: number, value: string, rebuild: boolean) => {
@@ -862,11 +921,19 @@ export class SettingTab extends PluginSettingTab {
                         }
                         await this.saveColumns(columns, rebuild);
                     };
-                    setting.addText(text => text
-                        .setPlaceholder("Title")
-                        .setValue(parts[0])
-                        .onChange(value => { void savePart(0, value, false).catch((error: unknown) => new Notice(error instanceof Error ? error.message : "Failed to save settings")); }));
+                    setting.addText(text => {
+                        text.inputEl.addClass("zotero-library-column-label");
+                        text.inputEl.setAttribute("aria-label", `Column ${index + 1} header label`);
+                        text.inputEl.setAttribute("title", "Column header label");
+                        text
+                            .setPlaceholder("Header label")
+                            .setValue(parts[0])
+                            .onChange(value => { void savePart(0, value, false).catch((error: unknown) => new Notice(error instanceof Error ? error.message : "Failed to save settings")); });
+                    });
                     setting.addDropdown(dropdown => {
+                        dropdown.selectEl.addClass("zotero-library-column-field");
+                        dropdown.selectEl.setAttribute("aria-label", `Column ${index + 1} source field`);
+                        dropdown.selectEl.setAttribute("title", "Source field");
                         const populate = () => {
                             const selected = dropdown.getValue() || field;
                             dropdown.selectEl.empty();
@@ -880,6 +947,9 @@ export class SettingTab extends PluginSettingTab {
                         dropdown.setValue(field).onChange(value => { void savePart(1, value, true).catch((error: unknown) => new Notice(error instanceof Error ? error.message : "Failed to save settings")); });
                     });
                     setting.addDropdown(dropdown => {
+                        dropdown.selectEl.addClass("zotero-library-column-subfield");
+                        dropdown.selectEl.setAttribute("aria-label", `Column ${index + 1} sub-property`);
+                        dropdown.selectEl.setAttribute("title", "Sub-property");
                         const populate = () => {
                             const selected = dropdown.getValue();
                             dropdown.selectEl.empty();

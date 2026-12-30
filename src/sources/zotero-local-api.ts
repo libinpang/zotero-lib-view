@@ -104,6 +104,7 @@ export async function fetchZoteroLocalApiVersion(
 export async function fetchZoteroLocalApiBibData(
 	rawBaseUrl: string,
 	httpGet: LocalApiHttpGet,
+	bbtCitationKeys?: Map<string, string>,
 ): Promise<LocalApiLoadResult> {
 	const baseUrl = normalizeLocalApiBaseUrl(rawBaseUrl);
 	const [collectionsResult, itemsResult] = await Promise.all([
@@ -116,6 +117,7 @@ export async function fetchZoteroLocalApiBibData(
 		itemsResult.rows,
 		collectionsResult.rows,
 		libraryVersion ? `zotero-local-api:${libraryVersion}` : "zotero-local-api",
+		bbtCitationKeys,
 	);
 
 	return {

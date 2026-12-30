@@ -1,5 +1,13 @@
-import { createReference, isRecord } from "../bib-data";
+import {
+	createReference,
+	extractCitationKeyFromExtra,
+	getCitationKeyCandidates,
+	isRecord,
+	resolveCitationKey,
+} from "../bib-data";
 import type { BibData, Collection, Creator, Reference } from "../types";
+
+export { extractCitationKeyFromExtra, getCitationKeyCandidates, resolveCitationKey };
 
 export interface NormalizedAnnotationInput {
 	key: string;
@@ -63,29 +71,7 @@ export interface NormalizedItemInput {
 	select: string;
 }
 
-const CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
 const NON_TOP_LEVEL_TYPES = new Set(["attachment", "note", "annotation"]);
-
-export function extractCitationKeyFromExtra(extra: string): string {
-	if (!extra) return "";
-	const match = extra.match(CITATION_KEY_EXTRA_RE);
-	return match ? match[1].trim() : "";
-}
-
-export function resolveCitationKey(options: {
-	nativeCitationKey?: string;
-	extra?: string;
-	bbtCitationKey?: string;
-	itemKey: string;
-}): string {
-	const nativeKey = (options.nativeCitationKey || "").trim();
-	if (nativeKey) return nativeKey;
-	const extraKey = extractCitationKeyFromExtra(options.extra || "");
-	if (extraKey) return extraKey;
-	const bbtKey = (options.bbtCitationKey || "").trim();
-	if (bbtKey) return bbtKey;
-	return options.itemKey.trim();
-}
 
 export function normalizeZoteroDateToIso(value: string): string {
 	const trimmed = value.trim();
@@ -473,6 +459,7 @@ export function buildBibDataFromLocalApiPayloads(
 	rawItems: unknown[],
 	rawCollections: unknown[],
 	sourceVersion?: string,
+	bbtCitationKeys?: Map<string, string>,
 ): BibData {
 	const items: NormalizedItemInput[] = [];
 	const attachments: NormalizedAttachmentInput[] = [];
@@ -595,6 +582,7 @@ export function buildBibDataFromLocalApiPayloads(
 		notes,
 		annotations,
 		collections,
+		bbtCitationKeys,
 		sourceVersion,
 	});
 }

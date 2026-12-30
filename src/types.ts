@@ -182,6 +182,7 @@ export interface LibraryEntry {
 	zoteroLink: string;
 	pdfLink: string;
 	pdfName: string;
+	pdfPath: string;
 	rawEntry: Reference;
 	rawData: BibData;
 	notePathShort: string;

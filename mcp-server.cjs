@@ -17419,7 +17419,7 @@ var import_node_process = __toESM(require("node:process"));
 var manifest_default = {
   id: "zotero-lib-view",
   name: "Zotero Lib View",
-  version: "1.2.19",
+  version: "1.2.22",
   minAppVersion: "1.13.0",
   description: "View and manage your Zotero library from a vault.",
   author: "libinpang",
@@ -17428,6 +17428,27 @@ var manifest_default = {
 };
 
 // src/bib-data.ts
+var CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
+function extractCitationKeyFromExtra(extra) {
+  if (!extra) return "";
+  const match = extra.match(CITATION_KEY_EXTRA_RE);
+  return match ? match[1].trim() : "";
+}
+function getCitationKeyCandidates(options) {
+  const candidates = [];
+  const push = (raw) => {
+    const value = (raw || "").trim();
+    if (value && !candidates.includes(value)) candidates.push(value);
+  };
+  push(options.nativeCitationKey);
+  push(extractCitationKeyFromExtra(options.extra || ""));
+  push(options.bbtCitationKey);
+  push(options.itemKey);
+  return candidates;
+}
+function resolveCitationKey(options) {
+  return getCitationKeyCandidates(options)[0] || "";
+}
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -17514,10 +17535,25 @@ function createReference(value = {}) {
     zoteroTags: strings(value.zoteroTags)
   };
 }
-function parseBibData(json) {
+function parseBibData(json, bbtCitationKeys) {
   const value = JSON.parse(json);
   if (!isRecord(value) || !Array.isArray(value.items)) throw new Error("Expected a Better BibTeX library with an items array");
-  const items = value.items.filter(isRecord).filter((item) => typeof item.citationKey === "string" && !!item.citationKey).map(createReference);
+  const items = value.items.filter(isRecord).map((item) => {
+    const itemKey = text(item.itemKey) || text(item.key);
+    const citationKey = resolveCitationKey({
+      nativeCitationKey: text(item.citationKey),
+      extra: text(item.extra),
+      bbtCitationKey: itemKey ? bbtCitationKeys?.get(itemKey) : void 0,
+      itemKey
+    });
+    if (!citationKey) return null;
+    return createReference({
+      ...item,
+      ...itemKey ? { itemKey } : {},
+      citationKey,
+      citeKey: text(item.citeKey) || citationKey
+    });
+  }).filter((item) => item !== null);
   const collections = {};
   if (isRecord(value.collections) || Array.isArray(value.collections)) {
     for (const [key, collection] of Object.entries(value.collections)) {
@@ -17546,6 +17582,7 @@ var DEFAULT_SETTINGS = {
   libraryTablePath: "Zotero Library Table.md",
   autoExportLibraryTable: false,
   libraryViewColumns: DEFAULT_LIBRARY_VIEW_COLUMNS.slice(),
+  libraryViewColumnWidths: {},
   libraryViewSortColumn: "Added",
   libraryViewSortDirection: "desc",
   templateContent: templatePlain,
@@ -17799,6 +17836,53 @@ function formatCliHelp() {
   ].join("\n");
 }
 
+// src/note-names.ts
+function creatorKey(creators, style) {
+  const authors = creators.filter((person) => person.creatorType === "author");
+  const primary = authors.length ? authors : creators.filter((person) => person.creatorType === "editor");
+  const names = primary.map(({ name, lastName, firstName }, index) => {
+    if (name) return name;
+    if (!lastName || !firstName) return lastName || firstName || "";
+    if (style === "initials") return `${lastName}, ${firstName[0]}.`;
+    if (style === "full") return index === 0 ? `${lastName}, ${firstName}` : `${firstName} ${lastName}`;
+    return lastName;
+  }).filter(Boolean);
+  if (names.length > 3) return names[0] + " et al.";
+  if (names.length < 2) return names[0] || "";
+  return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+}
+var createAuthorKey = (creators) => creatorKey(creators, "short");
+var createAuthorKeyFullName = (creators) => creatorKey(creators, "full");
+var createAuthorKeyInitials = (creators) => creatorKey(creators, "initials");
+function noteNameFields(entry) {
+  return {
+    authorKey: createAuthorKey(entry.creators),
+    authorKeyInitials: createAuthorKeyInitials(entry.creators),
+    authorKeyFullName: createAuthorKeyFullName(entry.creators),
+    year: Array.from(new Set((entry.date || "").match(/\d{4}/g) || [])).join(",") || entry.year || ""
+  };
+}
+function noteFileName(selectedEntry, exportTitle) {
+  const key = selectedEntry.citationKey || selectedEntry.citeKey || selectedEntry.itemKey || "";
+  const values = {
+    citeKey: key,
+    citekey: key,
+    citationKey: key,
+    citationkey: key,
+    title: selectedEntry.title,
+    author: selectedEntry.authorKey,
+    authors: selectedEntry.authorKey,
+    authorInitials: selectedEntry.authorKeyInitials,
+    authorsInitials: selectedEntry.authorKeyInitials,
+    authorFullName: selectedEntry.authorKeyFullName,
+    authorsFullName: selectedEntry.authorKeyFullName,
+    year: selectedEntry.year,
+    date: selectedEntry.year
+  };
+  const name = exportTitle.replace(/\{\{(\w+)\}\}/g, (token, field) => Object.prototype.hasOwnProperty.call(values, field) ? values[field] || "" : token);
+  return name.replace(/[/\\?%*:|"<>]/g, "") + ".md";
+}
+
 // mcp/library-service.ts
 var fs2 = __toESM(require("node:fs"));
 var path2 = __toESM(require("node:path"));
@@ -17829,22 +17913,7 @@ function loadNodeSqlite() {
 }
 
 // src/sources/zotero-normalizer.ts
-var CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
 var NON_TOP_LEVEL_TYPES = /* @__PURE__ */ new Set(["attachment", "note", "annotation"]);
-function extractCitationKeyFromExtra(extra) {
-  if (!extra) return "";
-  const match = extra.match(CITATION_KEY_EXTRA_RE);
-  return match ? match[1].trim() : "";
-}
-function resolveCitationKey(options) {
-  const nativeKey = (options.nativeCitationKey || "").trim();
-  if (nativeKey) return nativeKey;
-  const extraKey = extractCitationKeyFromExtra(options.extra || "");
-  if (extraKey) return extraKey;
-  const bbtKey = (options.bbtCitationKey || "").trim();
-  if (bbtKey) return bbtKey;
-  return options.itemKey.trim();
-}
 function normalizeZoteroDateToIso(value) {
   const trimmed = value.trim();
   if (!trimmed) return "";
@@ -18174,7 +18243,7 @@ var API_RESERVED_DATA_KEYS = /* @__PURE__ */ new Set([
   "dateModified",
   "parentItem"
 ]);
-function buildBibDataFromLocalApiPayloads(rawItems, rawCollections, sourceVersion) {
+function buildBibDataFromLocalApiPayloads(rawItems, rawCollections, sourceVersion, bbtCitationKeys) {
   const items = [];
   const attachments = [];
   const notes = [];
@@ -18282,6 +18351,7 @@ function buildBibDataFromLocalApiPayloads(rawItems, rawCollections, sourceVersio
     notes,
     annotations,
     collections,
+    bbtCitationKeys,
     sourceVersion
   });
 }
@@ -18350,7 +18420,7 @@ async function fetchZoteroLocalApiVersion(rawBaseUrl, httpGet) {
   const version = getHeaderCaseInsensitive(response.headers, "Last-Modified-Version");
   return version || null;
 }
-async function fetchZoteroLocalApiBibData(rawBaseUrl, httpGet) {
+async function fetchZoteroLocalApiBibData(rawBaseUrl, httpGet, bbtCitationKeys) {
   const baseUrl = normalizeLocalApiBaseUrl(rawBaseUrl);
   const [collectionsResult, itemsResult] = await Promise.all([
     fetchPaginatedJsonArray(`${baseUrl}/api/users/0/collections`, httpGet),
@@ -18360,7 +18430,8 @@ async function fetchZoteroLocalApiBibData(rawBaseUrl, httpGet) {
   const data = buildBibDataFromLocalApiPayloads(
     itemsResult.rows,
     collectionsResult.rows,
-    libraryVersion ? `zotero-local-api:${libraryVersion}` : "zotero-local-api"
+    libraryVersion ? `zotero-local-api:${libraryVersion}` : "zotero-local-api",
+    bbtCitationKeys
   );
   return {
     data,
@@ -18440,6 +18511,11 @@ function asNum(value) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+function normalizeZoteroSqliteDate(value) {
+  const trimmed = value.trim();
+  const match = trimmed.match(/^\d{4}-\d{2}-\d{2}\s+(.+)$/);
+  return match ? match[1].trim() : trimmed;
 }
 async function expandHomePath(rawPath) {
   const os = await loadNodeOs();
@@ -18666,7 +18742,7 @@ async function readZoteroSqliteBibData(configuredPath) {
         const itemId = asNum(row.itemID);
         const fieldName = asStr(row.fieldName);
         if (!fieldName) continue;
-        const value = asStr(row.value);
+        const value = fieldName === "date" ? normalizeZoteroSqliteDate(asStr(row.value)) : asStr(row.value);
         let map = fieldsByItemId.get(itemId);
         if (!map) {
           map = {};
@@ -18899,7 +18975,8 @@ async function readZoteroSqliteBibData(configuredPath) {
       dbPath,
       zoteroDataDir,
       fingerprint,
-      lastModifiedIso
+      lastModifiedIso,
+      bbtCitationKeys
     };
   } finally {
     runner?.close();
@@ -18998,8 +19075,11 @@ function renderExportFileName(template, item, year, authors) {
   const cleaned = sanitizeFileName(rendered || `@${item.citationKey}`);
   return cleaned.endsWith(".md") ? cleaned : `${cleaned}.md`;
 }
-function listMarkdownFilesRecursive(dirPath) {
-  if (!fs2.existsSync(dirPath)) return [];
+function listMarkdownFilesRecursive(dirPath, directories) {
+  if (!fs2.existsSync(dirPath)) {
+    directories?.set(dirPath, -1);
+    return [];
+  }
   const results = [];
   const stack = [dirPath];
   while (stack.length > 0) {
@@ -19007,6 +19087,7 @@ function listMarkdownFilesRecursive(dirPath) {
     if (!current) continue;
     let entries;
     try {
+      directories?.set(current, fs2.statSync(current).mtimeMs);
       entries = fs2.readdirSync(current, { withFileTypes: true });
     } catch {
       continue;
@@ -19040,6 +19121,7 @@ function clamp(value, min, max) {
 var ZoteroLibraryService = class {
   constructor(config) {
     this.cachedSourceFingerprint = "";
+    this.noteDirectories = /* @__PURE__ */ new Map();
     this.cachedSourceLabel = "";
     this.cachedBibLastModified = "";
     this.cachedData = null;
@@ -19057,7 +19139,8 @@ var ZoteroLibraryService = class {
   indexBibData(data) {
     const { byItemKey, byKey } = buildCollectionMaps(data);
     const existingNotesByBaseName = /* @__PURE__ */ new Map();
-    for (const filePath of listMarkdownFilesRecursive(this.config.exportPath)) {
+    this.noteDirectories.clear();
+    for (const filePath of listMarkdownFilesRecursive(this.config.exportPath, this.noteDirectories)) {
       const baseName = path2.basename(filePath).toLowerCase();
       if (!existingNotesByBaseName.has(baseName)) {
         existingNotesByBaseName.set(baseName, filePath);
@@ -19089,7 +19172,7 @@ var ZoteroLibraryService = class {
       const pdfAttachment = item.attachments.find(
         (a) => a.contentType === "application/pdf" || a.path.toLowerCase().endsWith(".pdf")
       );
-      const expectedFileName = renderExportFileName(this.config.exportTitle, item, year, authors);
+      const expectedFileName = noteFileName({ ...item, ...noteNameFields(item) }, this.config.exportTitle);
       const directCandidate = path2.join(this.config.exportPath, expectedFileName);
       let noteAbsolutePath = null;
       if (fs2.existsSync(directCandidate)) {
@@ -19097,6 +19180,7 @@ var ZoteroLibraryService = class {
       } else {
         const fallbackNames = [
           expectedFileName.toLowerCase(),
+          renderExportFileName(this.config.exportTitle, item, year, authors).toLowerCase(),
           `@${citeKey}.md`.toLowerCase(),
           `${citeKey}.md`.toLowerCase()
         ];
@@ -19157,6 +19241,17 @@ var ZoteroLibraryService = class {
     this.cachedByCiteKey = byCiteKey;
   }
   async ensureLoaded() {
+    await this.loadSource();
+    if (!this.cachedData) return;
+    for (const [dir, modified] of this.noteDirectories) {
+      const now = fs2.statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? -1;
+      if (now !== modified) {
+        this.indexBibData(this.cachedData);
+        break;
+      }
+    }
+  }
+  async loadSource() {
     if (this.config.dataSource === "zotero-sqlite") {
       const { dbPath } = await resolveSqliteDatabasePaths(this.config.zoteroDataDir);
       const { fingerprint: fingerprint2, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);

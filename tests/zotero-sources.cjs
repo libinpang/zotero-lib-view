@@ -119,14 +119,14 @@ function createFixtureZoteroDir() {
 
 		INSERT INTO itemDataValues VALUES
 			(1, 'Attention Mechanisms in Practice'),
-			(2, '2026-03-15'),
+			(2, '2026-03-15 2026-03-15'),
 			(3, 'Nature AI'),
 			(4, '10.1000/test.1'),
 			(5, 'Abstract text here.'),
 			(6, 'smith2026attention'),
 			(7, 'Full Text PDF'),
 			(8, 'Deep Learning Book'),
-			(9, '2025'),
+			(9, '2025-00-00 2025'),
 			(10, 'Citation Key: goodfellow2025book\nOther: value'),
 			(11, 'BBT Mapped Paper'),
 			(12, '2024');
@@ -174,6 +174,14 @@ function createFixtureZoteroDir() {
 
 async function testNormalizerAndLocalApi() {
 	assert.equal(normalizer.extractCitationKeyFromExtra("foo: bar\nCitation Key: customKey2026\nbaz"), "customKey2026");
+	assert.equal(normalizer.resolveCitationKey({ nativeCitationKey: "native1", extra: "Citation Key: extra1", bbtCitationKey: "bbt1", itemKey: "ITEM1" }), "native1");
+	assert.equal(normalizer.resolveCitationKey({ nativeCitationKey: "", extra: "Citation Key: extra1", bbtCitationKey: "bbt1", itemKey: "ITEM1" }), "extra1");
+	assert.equal(normalizer.resolveCitationKey({ nativeCitationKey: "", extra: "", bbtCitationKey: "bbt1", itemKey: "ITEM1" }), "bbt1");
+	assert.equal(normalizer.resolveCitationKey({ nativeCitationKey: "", extra: "", bbtCitationKey: "", itemKey: "ITEM1" }), "ITEM1");
+	assert.deepEqual(
+		Array.from(normalizer.getCitationKeyCandidates({ nativeCitationKey: "native1", extra: "Citation Key: extra1", bbtCitationKey: "native1", itemKey: "ITEM1" })),
+		["native1", "extra1", "ITEM1"],
+	);
 	assert.equal(normalizer.decodeFileUriToPath("file:///Users/test/Zotero/storage/ABC/my%20paper.pdf"), "/Users/test/Zotero/storage/ABC/my paper.pdf");
 	assert.equal(normalizer.decodeFileUriToPath("file:///C:/Users/test/paper.pdf"), "C:/Users/test/paper.pdf");
 	assert.equal(localApi.normalizeLocalApiBaseUrl("http://127.0.0.1:23119/api/users/0/"), "http://127.0.0.1:23119");
@@ -294,6 +302,27 @@ async function testNormalizerAndLocalApi() {
 		text: "[]",
 	}));
 	assert.equal(version, "99");
+
+	const bbtFallbackMap = new Map([["TOP3", "bbt2026fallback"]]);
+	const apiFallbackResult = await localApi.fetchZoteroLocalApiBibData(
+		"http://127.0.0.1:23119/",
+		async (url) => {
+			if (url.includes("/collections")) {
+				return { status: 200, headers: {}, text: "[]" };
+			}
+			return {
+				status: 200,
+				headers: {},
+				text: JSON.stringify([
+					{ key: "TOP3", data: { key: "TOP3", itemType: "journalArticle", title: "BBT Fallback" } },
+					{ key: "TOP4", data: { key: "TOP4", itemType: "journalArticle", title: "ItemKey Fallback" } },
+				]),
+			};
+		},
+		bbtFallbackMap,
+	);
+	assert.equal(apiFallbackResult.data.items.find(i => i.itemKey === "TOP3").citationKey, "bbt2026fallback");
+	assert.equal(apiFallbackResult.data.items.find(i => i.itemKey === "TOP4").citationKey, "TOP4");
 }
 
 async function testSqliteSource() {
@@ -306,6 +335,7 @@ async function testSqliteSource() {
 		const item1 = result.data.items.find(i => i.itemKey === "ITEMKEY1");
 		assert.equal(item1.citationKey, "smith2026attention");
 		assert.equal(item1.title, "Attention Mechanisms in Practice");
+		assert.equal(item1.date, "2026-03-15");
 		assert.equal(item1.creators[0].firstName, "Alice");
 		assert.equal(item1.creators[0].lastName, "Smith");
 		assert.deepEqual(Array.from(item1.zoteroTags).sort(), ["important", "transformers"]);
@@ -323,10 +353,16 @@ async function testSqliteSource() {
 
 		const item2 = result.data.items.find(i => i.itemKey === "ITEMKEY2");
 		assert.equal(item2.citationKey, "goodfellow2025book");
+		assert.equal(item2.date, "2025");
 		assert.equal(item2.creators[0].name, "Open Science Consortium");
 
 		const item3 = result.data.items.find(i => i.itemKey === "ITEMKEY3");
 		assert.equal(item3.citationKey, "bbt2024paper");
+
+		const loadedBbtMap = await sqliteSource.loadOptionalBbtCitationKeys(fixture.dir);
+		assert.equal(loadedBbtMap.get("ITEMKEY3"), "bbt2024paper");
+		const missingBbtMap = await sqliteSource.loadOptionalBbtCitationKeys(path.join(fixture.dir, "missing"));
+		assert.equal(missingBbtMap.size, 0);
 	} finally {
 		fs.rmSync(fixture.dir, { recursive: true, force: true });
 	}

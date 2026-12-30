@@ -228,6 +228,19 @@ async function run() {
 		assert.equal(overview.referencesWithNotes, 1);
 		assert.deepEqual(overview.yearRange, { min: 2017, max: 2020 });
 
+		// No changes to the source JSON or server restart between these calls.
+		const addedNote = path.join(fixture.root, "References", "@lewis2020rag.md");
+		fs.writeFileSync(addedNote, "New note");
+		const readAdded = await client.request("tools/call", {
+			name: "get_literature_note", arguments: { citeKey: "lewis2020rag" },
+		});
+		assert.equal(JSON.parse(readAdded.result.content[0].text).content, "New note");
+		fs.renameSync(addedNote, path.join(fixture.root, "archived.md"));
+		const afterMove = await client.request("tools/call", {
+			name: "search_references", arguments: { query: "rag", hasNote: true },
+		});
+		assert.equal(JSON.parse(afterMove.result.content[0].text).total, 0);
+
 		const searchRes = await client.request("tools/call", {
 			name: "search_references",
 			arguments: { query: "attention", collection: "Machine Learning", hasNote: true },

@@ -29,6 +29,7 @@ export interface SqliteLoadResult {
 	zoteroDataDir: string;
 	fingerprint: string;
 	lastModifiedIso: string;
+	bbtCitationKeys: Map<string, string>;
 }
 
 type SqlRow = Record<string, unknown>;
@@ -48,6 +49,14 @@ function asNum(value: unknown): number {
 	if (typeof value === "number" && Number.isFinite(value)) return value;
 	const parsed = Number(value);
 	return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function normalizeZoteroSqliteDate(value: string): string {
+	const trimmed = value.trim();
+	// Zotero stores multipart date fields in itemDataValues as "<YYYY-MM-DD> <rawDate>"
+	// (e.g. "2024-00-00 2024" or "2016-09-19 2016-09-19").
+	const match = trimmed.match(/^\d{4}-\d{2}-\d{2}\s+(.+)$/);
+	return match ? match[1].trim() : trimmed;
 }
 
 async function expandHomePath(rawPath: string): Promise<string> {
@@ -244,6 +253,29 @@ async function readOptionalBbtCitationKeys(zoteroDataDir: string, tempDir: strin
 	return map;
 }
 
+export async function loadOptionalBbtCitationKeys(configuredPath: string): Promise<Map<string, string>> {
+	const fs = await loadNodeFs();
+	const os = await loadNodeOs();
+	const path = await loadNodePath();
+	try {
+		const { zoteroDataDir } = await resolveSqliteDatabasePaths(configuredPath);
+		const bbtDbPath = path.join(zoteroDataDir, "better-bibtex.sqlite");
+		if (!fs.existsSync(bbtDbPath)) return new Map<string, string>();
+		const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "zotero-lib-view-bbt-"));
+		try {
+			return await readOptionalBbtCitationKeys(zoteroDataDir, tempDir);
+		} finally {
+			try {
+				await fs.promises.rm(tempDir, { recursive: true, force: true });
+			} catch {
+				// Best-effort cleanup
+			}
+		}
+	} catch {
+		return new Map<string, string>();
+	}
+}
+
 function resolveAttachmentLocalPath(
 	rawPath: string,
 	attachmentKey: string,
@@ -318,7 +350,7 @@ export async function readZoteroSqliteBibData(configuredPath: string): Promise<S
 				const itemId = asNum(row.itemID);
 				const fieldName = asStr(row.fieldName);
 				if (!fieldName) continue;
-				const value = asStr(row.value);
+				const value = fieldName === "date" ? normalizeZoteroSqliteDate(asStr(row.value)) : asStr(row.value);
 				let map = fieldsByItemId.get(itemId);
 				if (!map) {
 					map = {};
@@ -578,6 +610,7 @@ export async function readZoteroSqliteBibData(configuredPath: string): Promise<S
 			zoteroDataDir,
 			fingerprint,
 			lastModifiedIso,
+			bbtCitationKeys,
 		};
 	} finally {
 		runner?.close();

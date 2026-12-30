@@ -1,3 +1,4 @@
+import { noteFileName, noteNameFields } from "../src/note-names";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import TurndownService from "turndown";
@@ -287,8 +288,11 @@ function renderExportFileName(template: string, item: Reference, year: string, a
 	return cleaned.endsWith(".md") ? cleaned : `${cleaned}.md`;
 }
 
-function listMarkdownFilesRecursive(dirPath: string): string[] {
-	if (!fs.existsSync(dirPath)) return [];
+function listMarkdownFilesRecursive(dirPath: string, directories?: Map<string, number>): string[] {
+	if (!fs.existsSync(dirPath)) {
+		directories?.set(dirPath, -1);
+		return [];
+	}
 	const results: string[] = [];
 	const stack: string[] = [dirPath];
 
@@ -297,6 +301,7 @@ function listMarkdownFilesRecursive(dirPath: string): string[] {
 		if (!current) continue;
 		let entries: fs.Dirent[];
 		try {
+			directories?.set(current, fs.statSync(current).mtimeMs);
 			entries = fs.readdirSync(current, { withFileTypes: true });
 		} catch {
 			continue;
@@ -336,6 +341,7 @@ export class ZoteroLibraryService {
 	private readonly config: McpRuntimeConfig;
 	private readonly turndown: TurndownService;
 	private cachedSourceFingerprint = "";
+	private noteDirectories = new Map<string, number>();
 	private cachedSourceLabel = "";
 	private cachedBibLastModified = "";
 	private cachedData: BibData | null = null;
@@ -358,7 +364,8 @@ export class ZoteroLibraryService {
 		const { byItemKey, byKey } = buildCollectionMaps(data);
 
 		const existingNotesByBaseName = new Map<string, string>();
-		for (const filePath of listMarkdownFilesRecursive(this.config.exportPath)) {
+		this.noteDirectories.clear();
+		for (const filePath of listMarkdownFilesRecursive(this.config.exportPath, this.noteDirectories)) {
 			const baseName = path.basename(filePath).toLowerCase();
 			if (!existingNotesByBaseName.has(baseName)) {
 				existingNotesByBaseName.set(baseName, filePath);
@@ -398,7 +405,7 @@ export class ZoteroLibraryService {
 				a => a.contentType === "application/pdf" || a.path.toLowerCase().endsWith(".pdf"),
 			);
 
-			const expectedFileName = renderExportFileName(this.config.exportTitle, item, year, authors);
+			const expectedFileName = noteFileName({ ...item, ...noteNameFields(item) }, this.config.exportTitle);
 			const directCandidate = path.join(this.config.exportPath, expectedFileName);
 			let noteAbsolutePath: string | null = null;
 			if (fs.existsSync(directCandidate)) {
@@ -406,6 +413,7 @@ export class ZoteroLibraryService {
 			} else {
 				const fallbackNames = [
 					expectedFileName.toLowerCase(),
+					renderExportFileName(this.config.exportTitle, item, year, authors).toLowerCase(),
 					`@${citeKey}.md`.toLowerCase(),
 					`${citeKey}.md`.toLowerCase(),
 				];
@@ -477,6 +485,20 @@ export class ZoteroLibraryService {
 	}
 
 	private async ensureLoaded(): Promise<void> {
+		await this.loadSource();
+		// File creation, deletion and moves change the containing directory,
+		// independently of the Zotero version. Note contents are read on demand.
+		if (!this.cachedData) return;
+		for (const [dir, modified] of this.noteDirectories) {
+			const now = fs.statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? -1;
+			if (now !== modified) {
+				this.indexBibData(this.cachedData);
+				break;
+			}
+		}
+	}
+
+	private async loadSource(): Promise<void> {
 		if (this.config.dataSource === "zotero-sqlite") {
 			const { dbPath } = await resolveSqliteDatabasePaths(this.config.zoteroDataDir);
 			const { fingerprint, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);

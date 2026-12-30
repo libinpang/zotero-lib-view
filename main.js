@@ -30,9 +30,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// ../../../../../../Local/vibe-coding/ob-vibe/.obsidian/plugins/zotero-lib-view/node_modules/color-classifier/color-classifier.js
+// node_modules/color-classifier/color-classifier.js
 var require_color_classifier = __commonJS({
-  "../../../../../../Local/vibe-coding/ob-vibe/.obsidian/plugins/zotero-lib-view/node_modules/color-classifier/color-classifier.js"(exports, module2) {
+  "node_modules/color-classifier/color-classifier.js"(exports, module2) {
     (function(global, factory) {
       typeof exports === "object" && typeof module2 !== "undefined" ? module2.exports = factory() : typeof define === "function" && define.amd ? define(factory) : global.ColorClassifier = factory();
     })(exports, function() {
@@ -498,9 +498,57 @@ var require_color_classifier = __commonJS({
 // src/main.ts
 var main_exports = {};
 __export(main_exports, {
+  ZoteroLibraryView: () => ZoteroLibraryView,
   default: () => ZoteroLibraryPlugin
 });
 module.exports = __toCommonJS(main_exports);
+
+// src/note-names.ts
+function creatorKey(creators, style) {
+  const authors = creators.filter((person) => person.creatorType === "author");
+  const primary = authors.length ? authors : creators.filter((person) => person.creatorType === "editor");
+  const names = primary.map(({ name, lastName, firstName }, index) => {
+    if (name) return name;
+    if (!lastName || !firstName) return lastName || firstName || "";
+    if (style === "initials") return `${lastName}, ${firstName[0]}.`;
+    if (style === "full") return index === 0 ? `${lastName}, ${firstName}` : `${firstName} ${lastName}`;
+    return lastName;
+  }).filter(Boolean);
+  if (names.length > 3) return names[0] + " et al.";
+  if (names.length < 2) return names[0] || "";
+  return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+}
+var createAuthorKey = (creators) => creatorKey(creators, "short");
+var createAuthorKeyFullName = (creators) => creatorKey(creators, "full");
+var createAuthorKeyInitials = (creators) => creatorKey(creators, "initials");
+function noteNameFields(entry) {
+  return {
+    authorKey: createAuthorKey(entry.creators),
+    authorKeyInitials: createAuthorKeyInitials(entry.creators),
+    authorKeyFullName: createAuthorKeyFullName(entry.creators),
+    year: Array.from(new Set((entry.date || "").match(/\d{4}/g) || [])).join(",") || entry.year || ""
+  };
+}
+function noteFileName(selectedEntry, exportTitle) {
+  const key = selectedEntry.citationKey || selectedEntry.citeKey || selectedEntry.itemKey || "";
+  const values = {
+    citeKey: key,
+    citekey: key,
+    citationKey: key,
+    citationkey: key,
+    title: selectedEntry.title,
+    author: selectedEntry.authorKey,
+    authors: selectedEntry.authorKey,
+    authorInitials: selectedEntry.authorKeyInitials,
+    authorsInitials: selectedEntry.authorKeyInitials,
+    authorFullName: selectedEntry.authorKeyFullName,
+    authorsFullName: selectedEntry.authorKeyFullName,
+    year: selectedEntry.year,
+    date: selectedEntry.year
+  };
+  const name = exportTitle.replace(/\{\{(\w+)\}\}/g, (token, field) => Object.prototype.hasOwnProperty.call(values, field) ? values[field] || "" : token);
+  return name.replace(/[/\\?%*:|"<>]/g, "") + ".md";
+}
 
 // src/debug-log.ts
 var DebugLog = class {
@@ -521,6 +569,27 @@ var DebugLog = class {
 };
 
 // src/bib-data.ts
+var CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
+function extractCitationKeyFromExtra(extra) {
+  if (!extra) return "";
+  const match = extra.match(CITATION_KEY_EXTRA_RE);
+  return match ? match[1].trim() : "";
+}
+function getCitationKeyCandidates(options) {
+  const candidates = [];
+  const push = (raw) => {
+    const value = (raw || "").trim();
+    if (value && !candidates.includes(value)) candidates.push(value);
+  };
+  push(options.nativeCitationKey);
+  push(extractCitationKeyFromExtra(options.extra || ""));
+  push(options.bbtCitationKey);
+  push(options.itemKey);
+  return candidates;
+}
+function resolveCitationKey(options) {
+  return getCitationKeyCandidates(options)[0] || "";
+}
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -608,10 +677,25 @@ function createReference(value = {}) {
     zoteroTags: strings(value.zoteroTags)
   };
 }
-function parseBibData(json) {
+function parseBibData(json, bbtCitationKeys) {
   const value = JSON.parse(json);
   if (!isRecord(value) || !Array.isArray(value.items)) throw new Error("Expected a Better BibTeX library with an items array");
-  const items = value.items.filter(isRecord).filter((item) => typeof item.citationKey === "string" && !!item.citationKey).map(createReference);
+  const items = value.items.filter(isRecord).map((item) => {
+    const itemKey = text(item.itemKey) || text(item.key);
+    const citationKey = resolveCitationKey({
+      nativeCitationKey: text(item.citationKey),
+      extra: text(item.extra),
+      bbtCitationKey: itemKey ? bbtCitationKeys == null ? void 0 : bbtCitationKeys.get(itemKey) : void 0,
+      itemKey
+    });
+    if (!citationKey) return null;
+    return createReference({
+      ...item,
+      ...itemKey ? { itemKey } : {},
+      citationKey,
+      citeKey: text(item.citeKey) || citationKey
+    });
+  }).filter((item) => item !== null);
   const collections = {};
   if (isRecord(value.collections) || Array.isArray(value.collections)) {
     for (const [key, collection] of Object.entries(value.collections)) {
@@ -683,6 +767,9 @@ function loadNodeHttpTransport(isHttps) {
 }
 function loadNodeSqlite() {
   return loadNodeBuiltin("node:sqlite");
+}
+function loadElectronShell() {
+  return loadNodeBuiltin("electron");
 }
 
 // src/utils.ts
@@ -817,190 +904,6 @@ function replaceTemplate(stringAdd, find, replace) {
 var makeWiki = (str) => "[[" + str + "]]";
 var makeQuotes = (str) => '"' + str + '"';
 var makeTags = (str) => "#" + str;
-var createAuthorKey = (creators) => {
-  const authorKey = [];
-  const editorKey = [];
-  let authorKeyFixed = "";
-  let editorKeyFixed = "";
-  for (let creatorindex = 0; creatorindex < creators.length; creatorindex++) {
-    const creator = creators[creatorindex];
-    if (creator.creatorType === "author") {
-      if (Object.prototype.hasOwnProperty.call(creator, "name")) {
-        authorKey.push(creator.name);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        authorKey.push(creator.lastName);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && !Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        authorKey.push(creator.lastName);
-      } else if (!Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        authorKey.push(creator.firstName);
-      }
-    } else if (creator.creatorType === "editor") {
-      if (Object.prototype.hasOwnProperty.call(creator, "name")) {
-        editorKey.push(creator.name);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        editorKey.push(creator.lastName);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && !Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        editorKey.push(creator.lastName);
-      } else if (!Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        editorKey.push(creator.firstName);
-      }
-    }
-  }
-  if (authorKey.length == 1) {
-    authorKeyFixed = authorKey[0];
-  }
-  if (authorKey.length == 2) {
-    authorKeyFixed = authorKey[0] + " and " + authorKey[1];
-  }
-  if (authorKey.length == 3) {
-    authorKeyFixed = authorKey[0] + ", " + authorKey[1] + " and " + authorKey[2];
-  }
-  if (authorKey.length > 3) {
-    authorKeyFixed = authorKey[0] + " et al.";
-  }
-  if (authorKey.length > 0) {
-    return authorKeyFixed;
-  }
-  if (editorKey.length == 1) {
-    editorKeyFixed = editorKey[0];
-  }
-  if (editorKey.length == 2) {
-    editorKeyFixed = editorKey[0] + " and " + editorKey[1];
-  }
-  if (editorKey.length == 3) {
-    editorKeyFixed = editorKey[0] + ", " + editorKey[1] + " and " + editorKey[2];
-  }
-  if (authorKey.length > 3) {
-    editorKeyFixed = editorKey[0] + " et al.";
-  }
-  if (editorKey.length > 0) {
-    return editorKeyFixed;
-  }
-};
-var createAuthorKeyFullName = (creators) => {
-  const authorKey = [];
-  const authorKeyReverse = [];
-  const editorKey = [];
-  const editorKeyReverse = [];
-  let authorKeyFixed = "";
-  let editorKeyFixed = "";
-  for (let creatorindex = 0; creatorindex < creators.length; creatorindex++) {
-    const creator = creators[creatorindex];
-    if (creator.creatorType === "author") {
-      if (Object.prototype.hasOwnProperty.call(creator, "name")) {
-        authorKey.push(creator.name);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        authorKey.push(creator.lastName + ", " + creator.firstName);
-        authorKeyReverse.push(creator.firstName + " " + creator.lastName);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && !Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        authorKey.push(creator.lastName);
-      } else if (!Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        authorKey.push(creator.firstName);
-      }
-    } else if (creator.creatorType === "editor") {
-      if (Object.prototype.hasOwnProperty.call(creator, "name")) {
-        editorKey.push(creator.name);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        editorKey.push(creator.lastName + ", " + creator.firstName);
-        editorKeyReverse.push(creator.firstName + " " + creator.lastName);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && !Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        editorKey.push(creator.lastName);
-      } else if (!Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        editorKey.push(creator.firstName);
-      }
-    }
-  }
-  if (authorKey.length == 1) {
-    authorKeyFixed = authorKey[0];
-  }
-  if (authorKey.length == 2) {
-    authorKeyFixed = authorKey[0] + " and " + authorKeyReverse[1];
-  }
-  if (authorKey.length == 3) {
-    authorKeyFixed = authorKey[0] + ", " + authorKeyReverse[1] + " and " + authorKeyReverse[2];
-  }
-  if (authorKey.length > 3) {
-    authorKeyFixed = authorKey[0] + " et al.";
-  }
-  if (authorKey.length > 0) {
-    return authorKeyFixed;
-  }
-  if (editorKey.length == 1) {
-    editorKeyFixed = editorKey[0];
-  }
-  if (editorKey.length == 2) {
-    editorKeyFixed = editorKey[0] + " and " + editorKeyReverse[1];
-  }
-  if (editorKey.length == 3) {
-    editorKeyFixed = editorKey[0] + ", " + editorKeyReverse[1] + " and " + editorKeyReverse[2];
-  }
-  if (authorKey.length > 3) {
-    editorKeyFixed = editorKey[0] + " et al.";
-  }
-  if (editorKey.length > 0) {
-    return editorKeyFixed;
-  }
-};
-var createAuthorKeyInitials = (creators) => {
-  const authorKey = [];
-  const editorKey = [];
-  let authorKeyFixed = "";
-  let editorKeyFixed = "";
-  for (let creatorindex = 0; creatorindex < creators.length; creatorindex++) {
-    const creator = creators[creatorindex];
-    if (creator.creatorType === "author") {
-      if (Object.prototype.hasOwnProperty.call(creator, "name")) {
-        authorKey.push(creator.name);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        authorKey.push(creator.lastName + ", " + creator.firstName.substring(0, 1) + ".");
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && !Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        authorKey.push(creator.lastName);
-      } else if (!Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        authorKey.push(creator.firstName);
-      }
-    } else if (creator.creatorType === "editor") {
-      if (Object.prototype.hasOwnProperty.call(creator, "name")) {
-        editorKey.push(creator.name);
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        editorKey.push(creator.lastName + ", " + creator.firstName.substring(0, 1) + ".");
-      } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && !Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        editorKey.push(creator.lastName);
-      } else if (!Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-        editorKey.push(creator.firstName);
-      }
-    }
-  }
-  if (authorKey.length == 1) {
-    authorKeyFixed = authorKey[0];
-  }
-  if (authorKey.length == 2) {
-    authorKeyFixed = authorKey[0] + " and " + authorKey[1];
-  }
-  if (authorKey.length == 3) {
-    authorKeyFixed = authorKey[0] + ", " + authorKey[1] + " and " + authorKey[2];
-  }
-  if (authorKey.length > 3) {
-    authorKeyFixed = authorKey[0] + " et al.";
-  }
-  if (authorKey.length > 0) {
-    return authorKeyFixed;
-  }
-  if (editorKey.length == 1) {
-    editorKeyFixed = editorKey[0];
-  }
-  if (editorKey.length == 2) {
-    editorKeyFixed = editorKey[0] + " and " + editorKey[1];
-  }
-  if (editorKey.length == 3) {
-    editorKeyFixed = editorKey[0] + ", " + editorKey[1] + " and " + editorKey[2];
-  }
-  if (authorKey.length > 3) {
-    editorKeyFixed = editorKey[0] + " et al.";
-  }
-  if (editorKey.length > 0) {
-    return editorKeyFixed;
-  }
-};
 function removeQuoteFromStart(quote, annotation) {
   let copy = annotation.slice();
   while (copy.charAt(0) === quote) copy = copy.substring(1);
@@ -1042,14 +945,14 @@ function formatCreatorsName(creator, nameCustom) {
     return nameCustom;
   } else if (Object.prototype.hasOwnProperty.call(creator, "lastName") && !Object.prototype.hasOwnProperty.call(creator, "firstName")) {
     nameCustom = nameCustom.replace("{{lastName}}", creator.lastName);
-    nameCustom = nameCustom.replace("; {{firstName}}", creator.firstName);
-    nameCustom = nameCustom.replace(", {{firstName}}", creator.firstName);
-    nameCustom = nameCustom.replace("{{firstName}}", "");
+    nameCustom = nameCustom.replace("; {{firstName}}", "");
+    nameCustom = nameCustom.replace(", {{firstName}}", "");
+    nameCustom = nameCustom.replace("{{firstName}}", "").replace("{{firstNameInitials}}", "");
     nameCustom = nameCustom.trim();
     return nameCustom;
   } else if (!Object.prototype.hasOwnProperty.call(creator, "lastName") && Object.prototype.hasOwnProperty.call(creator, "firstName")) {
-    nameCustom = nameCustom.replace("; {{lastName}}", creator.firstName);
-    nameCustom = nameCustom.replace(", {{lastName}}", creator.firstName);
+    nameCustom = nameCustom.replace("; {{lastName}}", "");
+    nameCustom = nameCustom.replace(", {{lastName}}", "");
     nameCustom = nameCustom.replace("{{lastName}}", "");
     nameCustom = nameCustom.replace("{{firstName}}", creator.firstName);
     nameCustom = nameCustom.trim();
@@ -1227,22 +1130,7 @@ function createZoteroReaderPathLinkYamlList(reference) {
   return readerURIs.size ? Array.from(readerURIs, (uri) => `  - ${JSON.stringify(uri)}`).join("\n") : "  []";
 }
 function createNoteTitle(selectedEntry, exportTitle, exportPath) {
-  exportTitle = exportTitle.replace("{{citeKey}}", selectedEntry.citationKey);
-  exportTitle = exportTitle.replace("{{citationKey}}", selectedEntry.citationKey);
-  exportTitle = exportTitle.replace("{{citationkey}}", selectedEntry.citationKey);
-  exportTitle = exportTitle.replace("{{citekey}}", selectedEntry.citationKey);
-  exportTitle = exportTitle.replace("{{citekey}}", selectedEntry.citationKey);
-  exportTitle = exportTitle.replace("{{title}}", selectedEntry.title);
-  exportTitle = exportTitle.replace("{{author}}", selectedEntry.authorKey);
-  exportTitle = exportTitle.replace("{{authors}}", selectedEntry.authorKey);
-  exportTitle = exportTitle.replace("{{authorInitials}}", selectedEntry.authorKeyInitials);
-  exportTitle = exportTitle.replace("{{authorsInitials}}", selectedEntry.authorKeyInitials);
-  exportTitle = exportTitle.replace("{{authorFullName}}", selectedEntry.authorKeyFullName);
-  exportTitle = exportTitle.replace("{{authorsFullName}}", selectedEntry.authorKeyFullName);
-  exportTitle = exportTitle.replace("{{year}}", selectedEntry.year);
-  exportTitle = exportTitle.replace("{{date}}", selectedEntry.year);
-  exportTitle = exportTitle.replace(/[/\\?%*:|"<>]/g, "");
-  return vaultRelativePath(`${exportPath}/${exportTitle}.md`);
+  return vaultRelativePath(exportPath + "/" + noteFileName(selectedEntry, exportTitle));
 }
 function replaceTagList(selectedEntry, arrayExtractedKeywords, metadata, divider) {
   selectedEntry.zoteroTags = [];
@@ -1399,9 +1287,24 @@ async function copyExternalImage(app, source, destination) {
   if (await app.vault.adapter.exists(path)) return true;
   const fs = await loadNodeFs();
   const bytes = await fs.promises.readFile(source);
-  const folder = path.slice(0, path.lastIndexOf("/"));
+  const folder = path.split("/").slice(0, -1).join("/");
   if (folder && !await app.vault.adapter.exists(folder)) await app.vault.adapter.mkdir(folder);
   await app.vault.adapter.writeBinary(path, Uint8Array.from(bytes).buffer);
+  return true;
+}
+async function openExternalPdf(path) {
+  if (!import_obsidian2.Platform.isDesktop) return false;
+  if (/^file:\/\//i.test(path)) {
+    const url = new URL(path);
+    if (url.hostname) return false;
+    path = decodeURIComponent(url.pathname).replace(/^\/([A-Za-z]:\/)/, "$1");
+  }
+  if (!/^(?:\/(?!\/)|[a-z]:\/)/i.test(path) || !/\.pdf$/i.test(path)) return false;
+  const fs = await loadNodeFs();
+  if (!fs.existsSync(path) || !fs.statSync(path).isFile()) return false;
+  const { shell } = await loadElectronShell();
+  const error = await shell.openPath(path);
+  if (error) throw new Error(error);
   return true;
 }
 
@@ -1589,7 +1492,7 @@ function estimateTextPixelWidth(text2) {
 }
 function estimateActionsCellWidth(entry) {
   const buttonWidths = [];
-  if (entry.pdfLink !== "") buttonWidths.push(48);
+  if (entry.pdfLink || entry.pdfPath) buttonWidths.push(48);
   if (entry.url !== "") buttonWidths.push(52);
   if (entry.zoteroLink !== "") buttonWidths.push(64);
   buttonWidths.push(entry.noteFile != null ? 54 : 64);
@@ -1643,22 +1546,17 @@ function sanitizeLibraryColumnWidths(raw, normalizeColumn = (column) => column) 
   }
   return Object.fromEntries(entries);
 }
-function distributeExtraPixels(widths, extraPixels, targetIndices) {
-  if (extraPixels <= 0 || targetIndices.length === 0) return;
-  const totalWeight = targetIndices.reduce((sum, index) => sum + Math.max(1, widths[index]), 0);
-  if (totalWeight <= 0) return;
-  let remaining = Math.round(extraPixels);
-  for (const index of targetIndices) {
-    if (remaining <= 0) break;
-    const weight = Math.max(1, widths[index]);
-    const share = Math.min(remaining, Math.floor(extraPixels * weight / totalWeight));
-    widths[index] += share;
-    remaining -= share;
+function shrinkColumns(widths, indices, excess) {
+  let capacity = indices.reduce((sum, index) => sum + widths[index] - MIN_LIBRARY_COLUMN_WIDTH, 0);
+  for (const index of indices) {
+    if (capacity <= 0 || excess <= 0) break;
+    const room = widths[index] - MIN_LIBRARY_COLUMN_WIDTH;
+    const reduction = Math.min(room, Math.round(excess * room / capacity));
+    widths[index] -= reduction;
+    excess -= reduction;
+    capacity -= room;
   }
-  for (let offset = targetIndices.length - 1; offset >= 0 && remaining > 0; offset--) {
-    widths[targetIndices[offset]] += 1;
-    remaining -= 1;
-  }
+  return excess;
 }
 function resolveLibraryColumnWidths(columns, savedWidths, normalizeColumn, naturalWidths, containerWidth) {
   const widthsMap = savedWidths || {};
@@ -1667,7 +1565,7 @@ function resolveLibraryColumnWidths(columns, savedWidths, normalizeColumn, natur
   const autoIndices = [];
   const widths = columns.map((columnString, index) => {
     const normalized = normalizeColumn(columnString);
-    const saved = Object.prototype.hasOwnProperty.call(widthsMap, normalized) ? widthsMap[normalized] : void 0;
+    const saved = index < columns.length - 1 && Object.prototype.hasOwnProperty.call(widthsMap, normalized) ? widthsMap[normalized] : void 0;
     if (typeof saved === "number" && Number.isFinite(saved) && saved > 0) {
       hasCustomWidths = true;
       desiredExpand.push(0);
@@ -1706,64 +1604,38 @@ function resolveLibraryColumnWidths(columns, savedWidths, normalizeColumn, natur
         }
       }
     }
-    const totalAfterPass1 = widths.reduce((sum, width) => sum + width, 0);
-    const remainingGap = targetTotal - totalAfterPass1;
-    if (remainingGap > 0) {
-      const allIndices = widths.map((_, index) => index);
-      distributeExtraPixels(widths, remainingGap, autoIndices.length > 0 ? autoIndices : allIndices);
+    const gap = targetTotal - widths.reduce((sum, width) => sum + width, 0);
+    if (gap >= 0) {
+      widths[widths.length - 1] += gap;
+    } else {
+      const excess = shrinkColumns(widths, autoIndices, -gap);
+      if (excess > 0) shrinkColumns(widths, widths.map((_, index) => index), excess);
     }
   }
   const totalWidth = widths.reduce((sum, width) => sum + width, 0);
   return { hasCustomWidths, widths, totalWidth };
 }
 function resizeLibraryColumnWidths(baseWidths, columnIndex, targetWidth, containerWidth) {
-  if (baseWidths.length === 0 || columnIndex < 0 || columnIndex >= baseWidths.length) {
-    return baseWidths.slice();
-  }
-  const nextWidths = baseWidths.map((width) => Math.max(MIN_LIBRARY_COLUMN_WIDTH, Math.round(width)));
-  nextWidths[columnIndex] = clampLibraryColumnWidth(targetWidth);
+  const last = baseWidths.length - 1;
+  if (columnIndex < 0 || columnIndex >= last) return baseWidths.slice();
+  const widths = baseWidths.map((width) => Math.max(MIN_LIBRARY_COLUMN_WIDTH, Math.round(width)));
+  widths[columnIndex] = clampLibraryColumnWidth(targetWidth);
   if (typeof containerWidth === "number" && Number.isFinite(containerWidth) && containerWidth > 0) {
-    const targetTotal = Math.floor(containerWidth);
-    const sum = nextWidths.reduce((total, width) => total + width, 0);
-    const deficit = targetTotal - sum;
-    if (deficit > 0) {
-      if (columnIndex < nextWidths.length - 1) {
-        const rightIndices = [];
-        for (let index = columnIndex + 1; index < nextWidths.length; index++) {
-          rightIndices.push(index);
-        }
-        distributeExtraPixels(nextWidths, deficit, rightIndices);
-      } else if (nextWidths.length > 1) {
-        const leftIndices = [];
-        for (let index = 0; index < columnIndex; index++) {
-          leftIndices.push(index);
-        }
-        distributeExtraPixels(nextWidths, deficit, leftIndices);
-      } else {
-        nextWidths[0] += deficit;
-      }
+    const gap = Math.floor(containerWidth) - widths.reduce((sum, width) => sum + width, 0);
+    widths[last] += gap;
+    if (widths[last] < MIN_LIBRARY_COLUMN_WIDTH) {
+      const excess = MIN_LIBRARY_COLUMN_WIDTH - widths[last];
+      widths[last] = MIN_LIBRARY_COLUMN_WIDTH;
+      const right = widths.map((_, index) => index).slice(columnIndex + 1, last);
+      const remaining = shrinkColumns(widths, right, excess);
+      widths[columnIndex] = Math.max(MIN_LIBRARY_COLUMN_WIDTH, widths[columnIndex] - remaining);
     }
   }
-  return nextWidths;
+  return widths;
 }
 
 // src/sources/zotero-normalizer.ts
-var CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
 var NON_TOP_LEVEL_TYPES = /* @__PURE__ */ new Set(["attachment", "note", "annotation"]);
-function extractCitationKeyFromExtra(extra) {
-  if (!extra) return "";
-  const match = extra.match(CITATION_KEY_EXTRA_RE);
-  return match ? match[1].trim() : "";
-}
-function resolveCitationKey(options) {
-  const nativeKey = (options.nativeCitationKey || "").trim();
-  if (nativeKey) return nativeKey;
-  const extraKey = extractCitationKeyFromExtra(options.extra || "");
-  if (extraKey) return extraKey;
-  const bbtKey = (options.bbtCitationKey || "").trim();
-  if (bbtKey) return bbtKey;
-  return options.itemKey.trim();
-}
 function normalizeZoteroDateToIso(value) {
   const trimmed = value.trim();
   if (!trimmed) return "";
@@ -2093,7 +1965,7 @@ var API_RESERVED_DATA_KEYS = /* @__PURE__ */ new Set([
   "dateModified",
   "parentItem"
 ]);
-function buildBibDataFromLocalApiPayloads(rawItems, rawCollections, sourceVersion) {
+function buildBibDataFromLocalApiPayloads(rawItems, rawCollections, sourceVersion, bbtCitationKeys) {
   const items = [];
   const attachments = [];
   const notes = [];
@@ -2201,6 +2073,7 @@ function buildBibDataFromLocalApiPayloads(rawItems, rawCollections, sourceVersio
     notes,
     annotations,
     collections,
+    bbtCitationKeys,
     sourceVersion
   });
 }
@@ -2257,7 +2130,7 @@ async function fetchPaginatedJsonArray(endpointUrl, httpGet) {
   }
   return { rows, libraryVersion };
 }
-async function fetchZoteroLocalApiBibData(rawBaseUrl, httpGet) {
+async function fetchZoteroLocalApiBibData(rawBaseUrl, httpGet, bbtCitationKeys) {
   const baseUrl = normalizeLocalApiBaseUrl(rawBaseUrl);
   const [collectionsResult, itemsResult] = await Promise.all([
     fetchPaginatedJsonArray(`${baseUrl}/api/users/0/collections`, httpGet),
@@ -2267,7 +2140,8 @@ async function fetchZoteroLocalApiBibData(rawBaseUrl, httpGet) {
   const data = buildBibDataFromLocalApiPayloads(
     itemsResult.rows,
     collectionsResult.rows,
-    libraryVersion ? `zotero-local-api:${libraryVersion}` : "zotero-local-api"
+    libraryVersion ? `zotero-local-api:${libraryVersion}` : "zotero-local-api",
+    bbtCitationKeys
   );
   return {
     data,
@@ -2345,6 +2219,11 @@ function asNum(value) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+function normalizeZoteroSqliteDate(value) {
+  const trimmed = value.trim();
+  const match = trimmed.match(/^\d{4}-\d{2}-\d{2}\s+(.+)$/);
+  return match ? match[1].trim() : trimmed;
 }
 async function expandHomePath(rawPath) {
   const os = await loadNodeOs();
@@ -2513,6 +2392,27 @@ async function readOptionalBbtCitationKeys(zoteroDataDir, tempDir) {
   }
   return map;
 }
+async function loadOptionalBbtCitationKeys(configuredPath) {
+  const fs = await loadNodeFs();
+  const os = await loadNodeOs();
+  const path = await loadNodePath();
+  try {
+    const { zoteroDataDir } = await resolveSqliteDatabasePaths(configuredPath);
+    const bbtDbPath = path.join(zoteroDataDir, "better-bibtex.sqlite");
+    if (!fs.existsSync(bbtDbPath)) return /* @__PURE__ */ new Map();
+    const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "zotero-lib-view-bbt-"));
+    try {
+      return await readOptionalBbtCitationKeys(zoteroDataDir, tempDir);
+    } finally {
+      try {
+        await fs.promises.rm(tempDir, { recursive: true, force: true });
+      } catch (e) {
+      }
+    }
+  } catch (e) {
+    return /* @__PURE__ */ new Map();
+  }
+}
 function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinPath) {
   const trimmed = rawPath.trim();
   if (!trimmed) return "";
@@ -2571,7 +2471,7 @@ async function readZoteroSqliteBibData(configuredPath) {
         const itemId = asNum(row.itemID);
         const fieldName = asStr(row.fieldName);
         if (!fieldName) continue;
-        const value = asStr(row.value);
+        const value = fieldName === "date" ? normalizeZoteroSqliteDate(asStr(row.value)) : asStr(row.value);
         let map = fieldsByItemId.get(itemId);
         if (!map) {
           map = {};
@@ -2804,7 +2704,8 @@ async function readZoteroSqliteBibData(configuredPath) {
       dbPath,
       zoteroDataDir,
       fingerprint,
-      lastModifiedIso
+      lastModifiedIso,
+      bbtCitationKeys
     };
   } finally {
     runner == null ? void 0 : runner.close();
@@ -2819,7 +2720,7 @@ async function readZoteroSqliteBibData(configuredPath) {
 var import_color_classifier = __toESM(require_color_classifier());
 var import_obsidian5 = require("obsidian");
 
-// ../../../../../../Local/vibe-coding/ob-vibe/.obsidian/plugins/zotero-lib-view/node_modules/turndown/lib/turndown.browser.es.js
+// node_modules/turndown/lib/turndown.browser.es.js
 function extend(destination) {
   for (var i = 1; i < arguments.length; i++) {
     var source = arguments[i];
@@ -3600,7 +3501,8 @@ ${entry.citationKey}` };
   }
   async importEntries(selected) {
     const entries = selected.citationKey === "Entire Library" ? this.data.items : this.data.items.filter((entry) => entry.citationKey === selected.citationKey);
-    for (const entry of entries) await this.plugin.createNote(entry, this.data);
+    const paths = this.plugin.planNoteWrites(this.data, entries);
+    for (const entry of entries) await this.plugin.createNote(entry, this.data, paths);
     const last = entries[entries.length - 1];
     if (last) await openSelectedNote(this.app, last, this.plugin.settings.exportTitle, this.plugin.settings.exportPath);
   }
@@ -3706,13 +3608,13 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
-            name: "BetterBibTex Json File",
-            desc: "Add relative path from the vault folder to the *BetterBibTex Json* file to be imported. For instance, add `library.json` if the file (library.json) is in the root folder. Instead, if the file is in a subfolder, specify first the subfolder followed by the name of the file (e.g. 'zotero/library.json' if the json file is located in a subfolder of your vault called 'zotero') ",
+            name: "Better BibTeX JSON File",
+            desc: "Relative path from your vault root to the Better BibTeX JSON file (for example, library.json or zotero/library.json).",
             visible: () => (this.plugin.settings.dataSource || "bib-json") === "bib-json",
             control: {
               type: "file",
               key: "bibPath",
-              placeholder: "/path/to/BetterBibTex.json",
+              placeholder: "zotero/library.json",
               filter: (file) => file.extension.toLowerCase() === "json"
             }
           },
@@ -3738,7 +3640,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Auto Import on Library Change",
-            desc: "Automatically update related notes when the BetterBibTex JSON file or Zotero SQLite database changes.",
+            desc: "Automatically update related notes when the Better BibTeX JSON file or Zotero SQLite database changes.",
             control: {
               type: "toggle",
               key: "autoImportOnBibChange"
@@ -3770,7 +3672,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Auto Export Library Table",
-            desc: "Automatically regenerate the Markdown library table whenever your BetterBibTex JSON, literature notes, or Library View sort order changes.",
+            desc: "Automatically regenerate the Markdown library table whenever your Better BibTeX JSON, literature notes, or Library View sort order changes.",
             control: {
               type: "toggle",
               key: "autoExportLibraryTable"
@@ -3778,7 +3680,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "MCP Server (stdio / Node CLI)",
-            desc: "Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library and Obsidian literature notes without opening Obsidian. Automatically uses your selected Data Source (BBT JSON, Zotero SQLite, or Zotero Local API) from data.json. Exposes tools: get_library_overview, list_collections_and_tags, search_references, get_reference_detail, get_literature_note, search_literature_notes. Optional CLI flags: --vault, --source, --bib, --zotero-dir, --local-api-url, --export-path, --export-title.",
+            desc: "Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library and Obsidian literature notes using your configured Data Source.",
             render: (setting) => {
               const serverPath = this.resolveMcpServerScriptPath();
               const mcpConfigJson = JSON.stringify(
@@ -3794,14 +3696,25 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
                 2
               );
               const claudeCliCommand = `claude mcp add zotero-lib-view -- node "${serverPath}"`;
+              setting.settingEl.addClass("zotero-mcp-setting-item");
               setting.addButton((button) => button.setButtonText("Copy MCP JSON").setCta().onClick(() => {
                 void this.copyTextToClipboard(mcpConfigJson, "Copied MCP server JSON configuration to clipboard.");
               }));
               setting.addButton((button) => button.setButtonText("Copy Claude Code CLI").onClick(() => {
                 void this.copyTextToClipboard(claudeCliCommand, "Copied Claude Code CLI command to clipboard.");
               }));
-              const previewEl = setting.descEl.createEl("pre", { cls: "zotero-mcp-config-preview" });
+              const previewEl = setting.settingEl.createEl("pre", { cls: "zotero-mcp-config-preview" });
               previewEl.createEl("code", { text: mcpConfigJson });
+              const metaEl = setting.settingEl.createDiv({ cls: "zotero-mcp-meta" });
+              metaEl.createSpan({ cls: "zotero-mcp-meta-label", text: "Tools: " });
+              metaEl.createSpan({
+                text: "get_library_overview, list_collections_and_tags, search_references, get_reference_detail, get_literature_note, search_literature_notes"
+              });
+              metaEl.createEl("br");
+              metaEl.createSpan({ cls: "zotero-mcp-meta-label", text: "Optional CLI flags: " });
+              metaEl.createSpan({
+                text: "--vault, --source, --bib, --zotero-dir, --local-api-url, --export-path, --export-title"
+              });
             }
           }
         ]
@@ -3810,10 +3723,11 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       {
         type: "group",
         heading: "Export Notes",
+        cls: "zotero-settings-export",
         items: [
           {
             name: "Export Path",
-            desc: "Add the relative path to the folder inside your vault where the notes will be exported",
+            desc: "Relative path to the folder inside your vault where notes will be exported.",
             control: {
               type: "folder",
               key: "exportPath",
@@ -3823,7 +3737,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Note Title",
-            desc: "Select the format of the title of the note. Possible values include: {{citeKey}}, {{title}}, {{author}},{{authorInitials}}, {{authorFullName}} {{year}}",
+            desc: "Format for exported note titles. Supported placeholders: {{citeKey}}, {{title}}, {{author}}, {{authorInitials}}, {{authorFullName}}, {{year}}.",
             control: {
               type: "text",
               key: "exportTitle",
@@ -3850,7 +3764,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Missing Fields",
-            desc: "Fields that are present in the template but missing from the selected field.",
+            desc: "Choose how template placeholders are handled when a field is missing from an entry.",
             control: {
               type: "dropdown",
               key: "missingfield",
@@ -3858,32 +3772,35 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
-            name: "Replacement for missing fields",
+            name: "Missing Field Replacement",
             visible: () => this.plugin.settings.missingfield === "Replace with custom text",
             control: {
               type: "text",
-              key: "missingfieldreplacement"
+              key: "missingfieldreplacement",
+              placeholder: "NA"
             }
           },
           {
             name: "Multiple Entries Divider",
-            desc: "Type the character or expression that should separate multiple values when found in the same field (e.g. authors, editors, tags, collections).",
+            desc: "Character or expression separating multiple values in the same field (e.g. authors, editors, tags, collections).",
             control: {
-              type: "textarea",
-              key: "multipleFieldsDivider"
+              type: "text",
+              key: "multipleFieldsDivider",
+              placeholder: ";"
             }
           },
           {
             name: "Format Names",
-            desc: "Specify how the names of the authors/editors should be exported. Accepted values are {{firstName}}, {{lastName}} and {{firstNameInitials}}",
+            desc: "Format for exported author and editor names. Supported placeholders: {{firstName}}, {{lastName}}, {{firstNameInitials}}.",
             control: {
-              type: "textarea",
-              key: "nameFormat"
+              type: "text",
+              key: "nameFormat",
+              placeholder: "{{lastName}}, {{firstName}}"
             }
           },
           {
             name: "Save Manual Edits",
-            desc: 'Select "Yes" to preserve the manual edits made to the previously extracted note (e.g. block references, comments added manually, fixed typos) when this is updated. Select "No" to overwrite any manual change to the extracted annotation when this is updated.',
+            desc: "Choose whether updating an existing note preserves the entire note, preserves only a selected section, or overwrites the entire note.",
             control: {
               type: "dropdown",
               key: "saveManualEdits",
@@ -3892,7 +3809,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Start - Save Manual Edits",
-            desc: "Define string (e.g. '## Notes') in the template starting from where updating the note will not overwrite the existing text. If field is left empty, the value will be set to the beginning of the note",
+            desc: "Marker string (e.g. '## Notes') where the preserved section starts. Leave blank to start at the beginning of the note.",
             visible: () => this.plugin.settings.saveManualEdits == "Select Section",
             control: {
               type: "text",
@@ -3901,7 +3818,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "End - Save Manual Edits",
-            desc: "Define string (e.g. '## Notes') in the template until where updating the note will not overwrite the existing text. If field is left empty, the value will be set to the end of the note",
+            desc: "Marker string (e.g. '## Notes') where the preserved section ends. Leave blank to continue until the end of the note.",
             visible: () => this.plugin.settings.saveManualEdits == "Select Section",
             control: {
               type: "text",
@@ -3916,7 +3833,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
         items: [
           {
             name: "Update Existing/All Notes",
-            desc: "Select whether to create new notes that are missing from Obsidian but present/modified within Zotero when runing the Update Library command",
+            desc: "Choose whether to create new notes that exist in Zotero but are missing from Obsidian when running the Update Library command.",
             control: {
               type: "dropdown",
               key: "updateLibrary",
@@ -3928,10 +3845,11 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       {
         type: "group",
         heading: "In-text Citations",
+        cls: "zotero-settings-compact-textareas",
         items: [
           {
             name: "End of Highlight Citation Format",
-            desc: "Select the style of the reference added next to the highlights and figures extracted from the PDF. This feature is for now available only for sources extracted from Zotero",
+            desc: "Style of the reference added next to highlights and figures extracted from the PDF (Zotero sources only).",
             control: {
               type: "dropdown",
               key: "highlightCitationsFormat",
@@ -3940,18 +3858,20 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Create Link to the Highlight Page in the PDF",
-            desc: "If enabled, a link will be created at the end of the extracted highlights or figures to the original page of the PDF in the Zotero reader",
+            desc: "Add a link at the end of extracted highlights or figures pointing back to the PDF page in the Zotero reader.",
             control: {
               type: "toggle",
               key: "highlightCitationsLink"
             }
           },
           {
-            name: "Structure of the extracted highlights/comments/tag",
-            desc: "Placeholder include {{highlight}}, {{comment}}, {{tag}}",
+            name: "Highlight, Comment, and Tag Format",
+            desc: "Placeholders include {{highlight}}, {{comment}}, and {{tag}}.",
             control: {
               type: "textarea",
-              key: "highlightExportTemplate"
+              key: "highlightExportTemplate",
+              rows: 2,
+              placeholder: "{{highlight}} {{comment}} {{tag}}"
             }
           }
         ]
@@ -3959,10 +3879,11 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       {
         type: "group",
         heading: "Highlights",
+        cls: "zotero-settings-compact-textareas",
         items: [
           {
             name: "Double Spaced",
-            desc: "Set toggle to on to add an empty space between different highlights",
+            desc: "Add an empty line between extracted highlights.",
             control: {
               type: "toggle",
               key: "isDoubleSpaced"
@@ -3990,14 +3911,14 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
-            name: "Highlighted (markdown)",
+            name: "Highlighted (Markdown)",
             control: {
               type: "toggle",
               key: "isHighlightHighlighted"
             }
           },
           {
-            name: "Highlighted (original colour)",
+            name: "Highlighted (Original Color)",
             control: {
               type: "toggle",
               key: "isHighlightColoured"
@@ -4018,17 +3939,21 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
-            name: "Custom text before all highlights",
+            name: "Custom Text Before Highlights",
             control: {
               type: "textarea",
-              key: "highlightCustomTextBefore"
+              key: "highlightCustomTextBefore",
+              rows: 2,
+              placeholder: "Optional prefix"
             }
           },
           {
-            name: "Custom text after all highlights",
+            name: "Custom Text After Highlights",
             control: {
               type: "textarea",
-              key: "highlightCustomTextAfter"
+              key: "highlightCustomTextAfter",
+              rows: 2,
+              placeholder: "Optional suffix"
             }
           }
         ]
@@ -4036,6 +3961,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       {
         type: "group",
         heading: "Comments",
+        cls: "zotero-settings-compact-textareas",
         items: [
           {
             name: "Quotation Marks",
@@ -4059,14 +3985,14 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
-            name: "Highlighted (markdown)",
+            name: "Highlighted (Markdown)",
             control: {
               type: "toggle",
               key: "isCommentHighlighted"
             }
           },
           {
-            name: "Highlighted (original colour)",
+            name: "Highlighted (Original Color)",
             control: {
               type: "toggle",
               key: "isCommentColoured"
@@ -4087,17 +4013,21 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
-            name: "Custom text before all comments",
+            name: "Custom Text Before Comments",
             control: {
               type: "textarea",
-              key: "commentCustomTextBefore"
+              key: "commentCustomTextBefore",
+              rows: 2,
+              placeholder: "Optional prefix"
             }
           },
           {
-            name: "Custom text after all comments",
+            name: "Custom Text After Comments",
             control: {
               type: "textarea",
-              key: "commentCustomTextAfter"
+              key: "commentCustomTextAfter",
+              rows: 2,
+              placeholder: "Optional suffix"
             }
           }
         ]
@@ -4105,9 +4035,10 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       {
         type: "group",
         heading: "Tags",
+        cls: "zotero-settings-compact-textareas",
         items: [
           {
-            name: "Hash sign (#)",
+            name: "Hash Sign (#)",
             control: {
               type: "toggle",
               key: "isTagHash"
@@ -4135,14 +4066,14 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
-            name: "Highlighted (markdown)",
+            name: "Highlighted (Markdown)",
             control: {
               type: "toggle",
               key: "isTagHighlighted"
             }
           },
           {
-            name: "Highlighted (original colour)",
+            name: "Highlighted (Original Color)",
             control: {
               type: "toggle",
               key: "isTagColoured"
@@ -4163,17 +4094,21 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
-            name: "Custom text before each individual tag",
+            name: "Custom Text Before Each Tag",
             control: {
               type: "textarea",
-              key: "tagCustomTextBefore"
+              key: "tagCustomTextBefore",
+              rows: 2,
+              placeholder: "#"
             }
           },
           {
-            name: "Custom text after each individual tag",
+            name: "Custom Text After Each Tag",
             control: {
               type: "textarea",
-              key: "tagCustomTextAfter"
+              key: "tagCustomTextAfter",
+              rows: 2,
+              placeholder: "Optional suffix"
             }
           }
         ]
@@ -4181,6 +4116,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       {
         type: "group",
         heading: "Additional Transformations",
+        cls: "zotero-settings-group-intro",
         items: [
           { name: "Transformation triggers", desc: "Enter a character or word to recognize at the beginning of a comment. Matching comments or highlights receive the selected transformation." },
           {
@@ -4188,6 +4124,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             control: {
               type: "text",
               key: "keyH1",
+              placeholder: "#",
               validate: (value) => this.validateTransformation("keyH1", value)
             }
           },
@@ -4196,6 +4133,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             control: {
               type: "text",
               key: "keyH2",
+              placeholder: "##",
               validate: (value) => this.validateTransformation("keyH2", value)
             }
           },
@@ -4213,6 +4151,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             control: {
               type: "text",
               key: "keyH4",
+              placeholder: "####",
               validate: (value) => this.validateTransformation("keyH4", value)
             }
           },
@@ -4221,6 +4160,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             control: {
               type: "text",
               key: "keyH5",
+              placeholder: "#####",
               validate: (value) => this.validateTransformation("keyH5", value)
             }
           },
@@ -4229,38 +4169,42 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             control: {
               type: "text",
               key: "keyH6",
+              placeholder: "######",
               validate: (value) => this.validateTransformation("keyH6", value)
             }
           },
           {
-            name: "Append highlight to the end of the previous one",
+            name: "Append to Previous Highlight",
             control: {
               type: "text",
               key: "keyMergeAbove",
+              placeholder: "+",
               validate: (value) => this.validateTransformation("keyMergeAbove", value)
             }
           },
           {
-            name: "Place comment before the highlight",
+            name: "Place Comment Before Highlight",
             control: {
               type: "text",
               key: "keyCommentPrepend",
+              placeholder: "%",
               validate: (value) => this.validateTransformation("keyCommentPrepend", value)
             }
           },
           {
-            name: "Always place comments before highlights",
-            desc: "Always place the comment made to an highlight before the text of the highlight",
+            name: "Always Place Comments Before Highlights",
+            desc: "Always place the comment for a highlight before the highlighted text.",
             control: {
               type: "toggle",
               key: "commentPrependDefault"
             }
           },
           {
-            name: "Transform the highlight/comment into a task",
+            name: "Convert to Task",
             control: {
               type: "text",
               key: "keyTask",
+              placeholder: "todo",
               validate: (value) => this.validateTransformation("keyTask", value)
             }
           }
@@ -4269,97 +4213,111 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       {
         type: "group",
         heading: "Highlight Color",
+        cls: "zotero-settings-group-intro",
         items: [
           { name: "Color transformations", desc: "Use {{highlight}} with custom text, H1\u2013H6 for headings, AddToAbove to append, Keyword to collect keywords, or Todo to create a task." },
           {
             name: "Yellow",
             control: {
               type: "text",
-              key: "colourYellowText"
+              key: "colourYellowText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Red",
             control: {
               type: "text",
-              key: "colourRedText"
+              key: "colourRedText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Green",
             control: {
               type: "text",
-              key: "colourGreenText"
+              key: "colourGreenText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Blue",
             control: {
               type: "text",
-              key: "colourBlueText"
+              key: "colourBlueText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Purple",
             control: {
               type: "text",
-              key: "colourPurpleText"
+              key: "colourPurpleText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Black",
             control: {
               type: "text",
-              key: "colourBlackText"
+              key: "colourBlackText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "White",
             control: {
               type: "text",
-              key: "colourWhiteText"
+              key: "colourWhiteText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Gray",
             control: {
               type: "text",
-              key: "colourGrayText"
+              key: "colourGrayText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Orange",
             control: {
               type: "text",
-              key: "colourOrangeText"
+              key: "colourOrangeText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Cyan",
             control: {
               type: "text",
-              key: "colourCyanText"
+              key: "colourCyanText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Magenta",
             control: {
               type: "text",
-              key: "colourMagentaText"
+              key: "colourMagentaText",
+              placeholder: "{{highlight}}"
             }
           },
           {
             name: "Custom Hex Value",
             control: {
               type: "text",
-              key: "colourCustomHexValue"
+              key: "colourCustomHexValue",
+              placeholder: "#999999"
             }
           },
           {
             name: "Custom Hex Transformation",
             control: {
               type: "text",
-              key: "colourCustomHexText"
+              key: "colourCustomHexText",
+              placeholder: "{{highlight}}"
             }
           }
         ]
@@ -4370,7 +4328,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
         items: [
           {
             name: "Import Images",
-            desc: "This option is available only for notes extracted using the Zotero native PDF reader",
+            desc: "Available only for notes extracted using the native Zotero PDF reader.",
             control: {
               type: "toggle",
               key: "imagesImport"
@@ -4378,15 +4336,16 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Zotero Local Folder",
-            desc: `Add the path on your computer where Zotero's data is stored (e.g. "/Users/yourusername/Zotero/storage"). This field is required only when this is different from the folder where the PDF files are stored. To retrieve this information, open Zotero --> Preferences --> Advanced --> Files and Folder, and copy the "data directory location", followed by the subdirectory "/storage"`,
+            desc: `Path to Zotero's storage folder (e.g. "/Users/yourusername/Zotero/storage"). Required only when it differs from your PDF folder. Find the data directory location under Zotero \u2192 Preferences \u2192 Advanced \u2192 Files and Folders and append "/storage".`,
             control: {
               type: "text",
-              key: "zoteroStoragePathManual"
+              key: "zoteroStoragePathManual",
+              placeholder: "~/Zotero/storage"
             }
           },
           {
-            name: "Copy the Image into the Obsidian Vault",
-            desc: "If this option is selected, images selected through the Zotero reader will be copied into the Vault. If this option is not selected, the note will link to the file stored in Zotero/storage",
+            name: "Copy Images into Vault",
+            desc: "When enabled, images extracted through the Zotero reader are copied into the vault; otherwise notes link directly to files in Zotero/storage.",
             visible: () => this.plugin.settings.imagesImport,
             control: {
               type: "toggle",
@@ -4395,7 +4354,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Image Import Path",
-            desc: "Add the relative path to the folder inside your vault where the image will be copied",
+            desc: "Relative path to the folder inside your vault where images will be copied.",
             visible: () => this.plugin.settings.imagesImport && this.plugin.settings.imagesCopy,
             control: {
               type: "folder",
@@ -4405,7 +4364,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
-            name: "Position of Comment to an Image",
+            name: "Image Comment Position",
             visible: () => this.plugin.settings.imagesImport,
             control: {
               type: "dropdown",
@@ -4421,7 +4380,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
         items: [
           {
             name: "Activate Debug Mode",
-            desc: "Activating this option will print the console logs of each entry exported in a text file to faciliate debugging.",
+            desc: "Write console logs for each exported entry to a text file to facilitate debugging.",
             control: {
               type: "toggle",
               key: "debugMode"
@@ -4443,10 +4402,11 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
     return {
       type: "list",
       heading: "Library View Columns",
+      cls: "zotero-library-columns-list",
       items: plugin.getLibraryViewColumns().map((column, index) => ({
         name: `Column ${index + 1}`,
-        desc: "Title, source field, and optional sub-property.",
         render: (setting) => {
+          setting.settingEl.addClass("zotero-library-column-row");
           const parts = column.split("|");
           const field = plugin.resolveLibraryColumnField(column);
           const savePart = async (part, value, rebuild) => {
@@ -4470,10 +4430,18 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
             await this.saveColumns(columns, rebuild);
           };
-          setting.addText((text2) => text2.setPlaceholder("Title").setValue(parts[0]).onChange((value) => {
-            void savePart(0, value, false).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
-          }));
+          setting.addText((text2) => {
+            text2.inputEl.addClass("zotero-library-column-label");
+            text2.inputEl.setAttribute("aria-label", `Column ${index + 1} header label`);
+            text2.inputEl.setAttribute("title", "Column header label");
+            text2.setPlaceholder("Header label").setValue(parts[0]).onChange((value) => {
+              void savePart(0, value, false).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
+            });
+          });
           setting.addDropdown((dropdown) => {
+            dropdown.selectEl.addClass("zotero-library-column-field");
+            dropdown.selectEl.setAttribute("aria-label", `Column ${index + 1} source field`);
+            dropdown.selectEl.setAttribute("title", "Source field");
             const populate = () => {
               const selected = dropdown.getValue() || field;
               dropdown.selectEl.empty();
@@ -4490,6 +4458,9 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             });
           });
           setting.addDropdown((dropdown) => {
+            dropdown.selectEl.addClass("zotero-library-column-subfield");
+            dropdown.selectEl.setAttribute("aria-label", `Column ${index + 1} sub-property`);
+            dropdown.selectEl.setAttribute("title", "Sub-property");
             const populate = () => {
               const selected = dropdown.getValue();
               dropdown.selectEl.empty();
@@ -4568,6 +4539,7 @@ var LEGACY_LIBRARY_COLUMN_MAP = {
 var ZoteroLibraryView = class extends import_obsidian5.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
+    this.searchQuery = "";
     this.plugin = plugin;
     this.sortColumn = this.plugin.normalizeLibraryColumn(this.plugin.settings.libraryViewSortColumn || "Added");
     this.sortDirection = this.plugin.settings.libraryViewSortDirection || "desc";
@@ -4617,30 +4589,44 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     const container = this.contentEl;
     container.empty();
     container.addClass("zotero-lib-view");
+    const header = container.createDiv({ cls: "zotero-library-header" });
+    const identity = header.createDiv({ cls: "zotero-library-identity" });
+    (0, import_obsidian5.setIcon)(identity.createSpan({ cls: "zotero-library-logo" }), "library");
+    const titleWrap = identity.createDiv({ cls: "zotero-library-title-wrap" });
+    titleWrap.createEl("h2", { text: "Zotero Lib View" });
+    const source = this.plugin.getDataSourceLabel();
+    titleWrap.createEl("p", { text: source, attr: { title: source } });
+    const status = container.createDiv({ cls: "zotero-library-empty", text: "Loading library\u2026", attr: { role: "status" } });
     const data = await this.plugin.loadBibData(true);
+    if (!container.contains(status)) return;
     if (data == null) {
-      container.createEl("p", { text: this.plugin.getDataSourceMissingMessage() });
+      status.setText(this.plugin.getDataSourceMissingMessage());
       return;
     }
+    status.remove();
     const entries = this.plugin.buildLibraryEntries(data);
-    const header = container.createDiv({ cls: "zotero-library-header" });
-    const titleWrap = header.createDiv({ cls: "zotero-library-title-wrap" });
-    titleWrap.createEl("h2", { text: "Zotero Lib View" });
-    titleWrap.createEl("p", {
-      text: `Source: ${this.plugin.getDataSourceLabel()}`
+    const toolbar = header.createDiv({ cls: "zotero-library-toolbar" });
+    const searchGroup = toolbar.createDiv({ cls: "zotero-library-search-group" });
+    const search = searchGroup.createDiv({ cls: "zotero-library-search" });
+    (0, import_obsidian5.setIcon)(search.createSpan(), "search");
+    const searchInput = search.createEl("input", {
+      type: "search",
+      placeholder: "Search cite key, title, authors, tags\u2026",
+      attr: { "aria-label": "Search library" }
     });
-    const controls = header.createDiv({ cls: "zotero-library-controls" });
-    const searchInput = controls.createEl("input");
-    searchInput.type = "search";
-    searchInput.placeholder = "Search cite key, title, authors, tags...";
+    searchInput.value = this.searchQuery;
+    const resultCount = searchGroup.createSpan({ cls: "zotero-library-count", attr: { role: "status" } });
+    const controls = toolbar.createDiv({ cls: "zotero-library-controls" });
     const resetWidthsButton = controls.createEl("button", {
       text: "Reset Widths"
     });
+    (0, import_obsidian5.setIcon)(resetWidthsButton.createSpan(), "columns-3");
     resetWidthsButton.setAttr("aria-label", "Reset all Library View column widths to default");
     resetWidthsButton.hidden = true;
     const refreshButton = controls.createEl("button", {
       text: "Refresh"
     });
+    (0, import_obsidian5.setIcon)(refreshButton.createSpan(), "refresh-cw");
     refreshButton.setAttr("aria-label", "Reload library from the configured Zotero data source");
     refreshButton.addEventListener("click", () => {
       this.plugin.runTask(this.renderLibrary());
@@ -4649,25 +4635,28 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
       text: "Export Table",
       cls: "mod-cta"
     });
+    (0, import_obsidian5.setIcon)(exportTableButton.createSpan(), "download");
     exportTableButton.setAttr("aria-label", "Export Library View as a Markdown table");
     exportTableButton.addEventListener("click", () => {
       this.plugin.runTask(this.plugin.exportLibraryTable(false));
     });
     const stats = container.createDiv({ cls: "zotero-library-stats" });
-    const years = entries.map((entry) => Number(entry.year)).filter((year) => Number.isFinite(year));
+    const years = entries.map((entry) => Number(entry.year)).filter((year) => Number.isFinite(year) && year > 0);
     const tags = [...new Set(entries.flatMap((entry) => entry.tagsArray))];
     const publications = [...new Set(entries.map((entry) => entry.publication).filter((value) => value !== ""))];
-    const yearSummary = years.length > 0 ? `${Math.min(...years)}-${Math.max(...years)}` : "N/A";
+    const yearSummary = years.length > 0 ? `${Math.min(...years)}\u2013${Math.max(...years)}` : "N/A";
     [
-      ["References", String(entries.length)],
-      ["Years", yearSummary],
-      ["Tags", String(tags.length)],
-      ["Publications", String(publications.length)]
-    ].forEach(([label, value]) => {
+      ["References", "book-open", String(entries.length)],
+      ["Years", "calendar-days", yearSummary],
+      ["Tags", "tags", String(tags.length)],
+      ["Publications", "newspaper", String(publications.length)]
+    ].forEach(([label, icon, value]) => {
       const statCard = stats.createDiv({ cls: "zotero-library-stat" });
+      (0, import_obsidian5.setIcon)(statCard.createSpan({ cls: "zotero-library-stat-icon" }), icon);
       statCard.createDiv({ cls: "zotero-library-stat-label", text: label });
       statCard.createDiv({ cls: "zotero-library-stat-value", text: value });
     });
+    const empty = container.createDiv({ cls: "zotero-library-empty" });
     const tableWrap = container.createDiv({ cls: "zotero-library-table-wrap" });
     tableWrap.setAttr("role", "region");
     tableWrap.setAttr("aria-label", "Zotero Library table");
@@ -4740,12 +4729,14 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
       applyWidthState(nextWidths);
       return nextWidths[index];
     };
-    const persistColumnWidth = (index, width) => {
+    const persistColumnWidths = () => {
       const nextWidths = sanitizeLibraryColumnWidths(
         this.plugin.settings.libraryViewColumnWidths,
         (column) => this.plugin.normalizeLibraryColumn(column)
       );
-      nextWidths[normalizedColumns[index]] = clampLibraryColumnWidth(width);
+      currentWidths.slice(0, -1).forEach((currentWidth, columnIndex) => {
+        nextWidths[normalizedColumns[columnIndex]] = clampLibraryColumnWidth(currentWidth);
+      });
       this.plugin.settings.libraryViewColumnWidths = nextWidths;
       resetWidthsButton.hidden = false;
       this.plugin.runTask(this.plugin.saveSettings());
@@ -4824,6 +4815,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
         renderRows(searchInput.value);
       };
       sortButton.addEventListener("click", sortHandler);
+      if (index === visibleColumns.length - 1) return;
       const resizer = th.createDiv({
         cls: "zotero-library-col-resizer",
         attr: {
@@ -4851,8 +4843,8 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
           event.stopPropagation();
           const step = event.shiftKey ? 48 : 16;
           const delta = event.key === "ArrowLeft" ? -step : step;
-          const nextWidth = applyColumnResizeLive(currentWidths.slice(), index, currentWidths[index] + delta);
-          persistColumnWidth(index, nextWidth);
+          applyColumnResizeLive(currentWidths.slice(), index, currentWidths[index] + delta);
+          persistColumnWidths();
         } else if (event.key === "Home" || event.key === "Backspace" || event.key === "Delete") {
           event.preventDefault();
           event.stopPropagation();
@@ -4918,7 +4910,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
           finishCleanup();
           const finalWidth = applyColumnResizeLive(startWidths, index, pendingWidth);
           if (didMove || finalWidth !== startWidth) {
-            persistColumnWidth(index, finalWidth);
+            persistColumnWidths();
           }
         };
         const onPointerCancel = () => {
@@ -4933,17 +4925,20 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     });
     const tbody = table.createTBody();
     const openEntryPdf = (entry) => {
-      const pdfFile = entry.pdfName && this.plugin.app.metadataCache.getFirstLinkpathDest(entry.pdfName, "") || this.plugin.app.metadataCache.getFirstLinkpathDest(entry.citeKey + ".pdf", "");
-      if (pdfFile instanceof import_obsidian5.TFile) {
-        this.plugin.runTask(this.plugin.openFileReusingLeaf(pdfFile));
-      } else if (entry.pdfLink !== "") {
-        window.open(entry.pdfLink, "_blank");
-      }
+      this.plugin.runTask(this.plugin.openLibraryPdf(entry));
     };
     const renderRows = (query) => {
       tbody.empty();
       const normalizedQuery = query.trim().toLowerCase();
       const filteredEntries = normalizedQuery === "" ? entries.slice() : entries.filter((entry) => entry.searchText.includes(normalizedQuery));
+      const count = filteredEntries.length;
+      resultCount.setText(normalizedQuery ? `${count} of ${entries.length}` : `${count} ${count === 1 ? "result" : "results"}`);
+      empty.hidden = count > 0;
+      tableWrap.hidden = count === 0;
+      if (!count) {
+        empty.setText(entries.length ? "No matching references. Try another search." : "No references in this library.");
+        return;
+      }
       filteredEntries.sort((firstEntry, secondEntry) => this.plugin.compareLibraryEntries(firstEntry, secondEntry, this.sortColumn, this.sortDirection));
       filteredEntries.forEach((entry) => {
         const row = tbody.insertRow();
@@ -4975,7 +4970,8 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
           }
           if (field === "title" || field === "Title") {
             const titleCell = row.insertCell();
-            if (entry.pdfLink !== "") {
+            titleCell.addClass("zotero-library-title");
+            if (entry.pdfLink || entry.pdfPath) {
               const titleLink = titleCell.createEl("a", { text: entry.title, href: "#" });
               titleLink.addEventListener("click", (event) => {
                 event.preventDefault();
@@ -4995,7 +4991,8 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
             return;
           }
           if (field === "tags" || field === "Tags") {
-            row.insertCell().setText(entry.tags);
+            const cell = row.insertCell();
+            entry.tagsArray.forEach((tag) => cell.createSpan({ cls: "zotero-library-tag", text: tag }));
             return;
           }
           if (field === "collections" || field === "Collections") {
@@ -5013,7 +5010,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
           if (field === "Actions") {
             const actionsCell = row.insertCell();
             const actionsWrap = actionsCell.createDiv({ cls: "zotero-library-actions" });
-            if (entry.pdfLink !== "") {
+            if (entry.pdfLink || entry.pdfPath) {
               const pdfButton = actionsWrap.createEl("button", { text: "PDF" });
               pdfButton.addEventListener("click", () => {
                 openEntryPdf(entry);
@@ -5042,15 +5039,22 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
       });
     };
     searchInput.oninput = () => {
-      renderRows(searchInput.value);
+      this.searchQuery = searchInput.value;
+      renderRows(this.searchQuery);
     };
     updateSortIndicators();
     renderRows("");
     measureNaturalWidthsFromDom();
+    if (this.searchQuery) renderRows(this.searchQuery);
     applySavedColumnWidths();
     let lastContainerWidth = tableWrap.clientWidth;
     if (typeof ResizeObserver !== "undefined") {
-      this.resizeObserver = new ResizeObserver(() => {
+      this.resizeObserver = new ResizeObserver((changes) => {
+        for (const change of changes) {
+          if (change.target === thead && change.contentRect.height > 0) {
+            tableWrap.style.setProperty("--zlv-header-height", `${change.contentRect.height}px`);
+          }
+        }
         if (this.activeResizeCleanup != null) return;
         const nextContainerWidth = tableWrap.clientWidth;
         if (nextContainerWidth <= 0) return;
@@ -5060,18 +5064,20 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
           applySavedColumnWidths();
           return;
         }
-        if (Math.abs(nextContainerWidth - lastContainerWidth) >= 2) {
+        if (nextContainerWidth !== lastContainerWidth) {
           lastContainerWidth = nextContainerWidth;
           applySavedColumnWidths();
         }
       });
       this.resizeObserver.observe(tableWrap);
+      this.resizeObserver.observe(thead);
     }
   }
 };
 var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   async onload() {
     await this.loadSettings();
+    this.bbtCitationKeys = /* @__PURE__ */ new Map();
     this.externalSqliteWatcher = null;
     await this.refreshDiscoveredLibraryFields(true);
     this.autoImportDebounce = void 0;
@@ -5286,6 +5292,24 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     }
     await this.app.workspace.getLeaf(true).openFile(file);
   }
+  async openLibraryPdf(entry) {
+    const path = (entry.pdfPath || "").replace(/\\/g, "/");
+    const absolute = /^(?:\/|[a-z]:\/|file:\/\/)/i.test(path);
+    const exact = !absolute && path && this.app.vault.getAbstractFileByPath((0, import_obsidian5.normalizePath)(path));
+    if (exact instanceof import_obsidian5.TFile && /\.pdf$/i.test(exact.path)) {
+      await this.openFileReusingLeaf(exact);
+      return;
+    }
+    if (absolute && !entry.pdfLink && import_obsidian5.Platform.isDesktop && await openExternalPdf(path)) return;
+    const file = entry.pdfName && this.app.metadataCache.getFirstLinkpathDest(entry.pdfName, "") || this.app.metadataCache.getFirstLinkpathDest(entry.citeKey + ".pdf", "");
+    if (file instanceof import_obsidian5.TFile && /\.pdf$/i.test(file.path)) {
+      await this.openFileReusingLeaf(file);
+    } else if (entry.pdfLink) {
+      window.open(entry.pdfLink, "_blank");
+    } else {
+      new import_obsidian5.Notice("PDF not found. Check the attachment path or Zotero link.");
+    }
+  }
   async openOrCreateLibraryEntryNote(entry) {
     if (entry.noteFile) {
       await this.openFileReusingLeaf(entry.noteFile);
@@ -5467,17 +5491,13 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
         this.scheduleLibraryTableExport();
       }
     };
-    const scheduleRefreshForReferenceNote = (file) => {
+    const scheduleRefreshForReferenceNote = (file, oldPath) => {
       const tablePath = this.getLibraryTableOutputPath();
-      if (file.path === tablePath) return;
-      const exportPath = (0, import_obsidian5.normalizePath)(this.settings.exportPath || "");
-      if (exportPath === "") return;
-      if (file.path.startsWith(exportPath + "/") && file.path.endsWith(".md")) {
-        this.scheduleLibraryViewRefresh();
-        if (this.settings.autoExportLibraryTable === true) {
-          this.scheduleLibraryTableExport();
-        }
-      }
+      const exportPath = this.settings.exportPath ? (0, import_obsidian5.normalizePath)(this.settings.exportPath).replace(/^\/+|\/+$/g, "") : "";
+      const matches = [file.path, oldPath].some((path) => path && path !== tablePath && /\.md$/i.test(path) && (exportPath ? path.startsWith(exportPath + "/") : !path.includes("/")));
+      if (!matches) return;
+      this.scheduleLibraryViewRefresh();
+      if (this.settings.autoExportLibraryTable === true) this.scheduleLibraryTableExport();
     };
     this.registerEvent(this.app.vault.on("modify", (file) => {
       scheduleImport(file);
@@ -5490,8 +5510,8 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     this.registerEvent(this.app.vault.on("delete", (file) => {
       scheduleRefreshForReferenceNote(file);
     }));
-    this.registerEvent(this.app.vault.on("rename", (file) => {
-      scheduleRefreshForReferenceNote(file);
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      scheduleRefreshForReferenceNote(file, oldPath);
     }));
   }
   scheduleAutoImport() {
@@ -5522,8 +5542,9 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       if (updatedEntries.length > 0) {
         new import_obsidian5.Notice(`Zotero Lib View auto-imported ${updatedEntries.length} updated reference(s)`);
       }
-    } catch (e) {
-      new import_obsidian5.Notice("Zotero Lib View auto-import failed");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      new import_obsidian5.Notice(`Zotero Lib View auto-import failed: ${detail}`);
     } finally {
       this.isAutoImportRunning = false;
     }
@@ -5609,6 +5630,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       }
       try {
         const result = await readZoteroSqliteBibData(this.settings.zoteroDataDir);
+        this.bbtCitationKeys = result.bbtCitationKeys;
         this.discoveredLibraryFields = discoverLibraryFieldNames(result.data);
         this.discoveredSubFields = discoverLibrarySubFields(result.data);
         return result.data;
@@ -5617,6 +5639,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
           const detail = error instanceof Error ? error.message : String(error);
           new import_obsidian5.Notice(`Failed to read Zotero SQLite database: ${detail}`);
         }
+        this.bbtCitationKeys = /* @__PURE__ */ new Map();
         this.discoveredLibraryFields = [];
         this.discoveredSubFields = {};
         return void 0;
@@ -5641,7 +5664,9 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
             headers: response.headers || {}
           };
         };
-        const result = await fetchZoteroLocalApiBibData(apiUrl, httpGet);
+        const bbtCitationKeys = import_obsidian5.Platform.isDesktop ? await loadOptionalBbtCitationKeys(this.settings.zoteroDataDir) : /* @__PURE__ */ new Map();
+        this.bbtCitationKeys = bbtCitationKeys;
+        const result = await fetchZoteroLocalApiBibData(apiUrl, httpGet, bbtCitationKeys);
         this.discoveredLibraryFields = discoverLibraryFieldNames(result.data);
         this.discoveredSubFields = discoverLibrarySubFields(result.data);
         return result.data;
@@ -5650,6 +5675,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
           const detail = error instanceof Error ? error.message : String(error);
           new import_obsidian5.Notice(`Failed to load from Zotero Local API: ${detail}`);
         }
+        this.bbtCitationKeys = /* @__PURE__ */ new Map();
         this.discoveredLibraryFields = [];
         this.discoveredSubFields = {};
         return void 0;
@@ -5660,17 +5686,21 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       const exists = await this.app.vault.adapter.exists(bibPath);
       if (!exists) {
         if (!silent) new import_obsidian5.Notice("No BetterBibTex Json file found at " + bibPath);
+        this.bbtCitationKeys = /* @__PURE__ */ new Map();
         this.discoveredLibraryFields = [];
         this.discoveredSubFields = {};
         return void 0;
       }
+      const bbtCitationKeys = import_obsidian5.Platform.isDesktop ? await loadOptionalBbtCitationKeys(this.settings.zoteroDataDir) : /* @__PURE__ */ new Map();
+      this.bbtCitationKeys = bbtCitationKeys;
       const rawdata = await this.app.vault.adapter.read(bibPath);
-      const data = parseBibData(rawdata);
+      const data = parseBibData(rawdata, bbtCitationKeys);
       this.discoveredLibraryFields = discoverLibraryFieldNames(data);
       this.discoveredSubFields = discoverLibrarySubFields(data);
       return data;
     } catch (e) {
       if (!silent) new import_obsidian5.Notice("Failed to read BetterBibTex Json file");
+      this.bbtCitationKeys = /* @__PURE__ */ new Map();
       this.discoveredLibraryFields = [];
       this.discoveredSubFields = {};
       return void 0;
@@ -5686,18 +5716,21 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     return null;
   }
   buildLibraryEntries(data) {
+    var _a;
     const divider = normalizeDivider(this.settings.multipleFieldsDivider);
     const entries = [];
     for (let index = 0; index < data.items.length; index++) {
       const selectedEntry = data.items[index];
-      if (Object.prototype.hasOwnProperty.call(selectedEntry, "citationKey") == false) continue;
-      selectedEntry.authorKey = createAuthorKey(selectedEntry.creators);
-      selectedEntry.authorKeyInitials = createAuthorKeyInitials(selectedEntry.creators);
-      selectedEntry.authorKeyFullName = createAuthorKeyFullName(selectedEntry.creators);
-      if (Object.prototype.hasOwnProperty.call(selectedEntry, "date")) {
-        selectedEntry.year = (selectedEntry.date.match(/\d{4}/g) || []).join(",");
-      }
-      const notePathShort = createNoteTitle(selectedEntry, this.settings.exportTitle, this.settings.exportPath).replace(/^\/+/, "");
+      const resolvedCiteKey = resolveCitationKey({
+        nativeCitationKey: selectedEntry.citationKey,
+        extra: typeof selectedEntry.extra === "string" ? selectedEntry.extra : "",
+        bbtCitationKey: selectedEntry.itemKey ? (_a = this.bbtCitationKeys) == null ? void 0 : _a.get(selectedEntry.itemKey) : void 0,
+        itemKey: selectedEntry.itemKey || ""
+      });
+      if (!resolvedCiteKey) continue;
+      selectedEntry.citationKey = resolvedCiteKey;
+      selectedEntry.citeKey = resolvedCiteKey;
+      const notePathShort = this.prepareNotePath(selectedEntry);
       const noteFile = this.resolveLibraryEntryNoteFile(selectedEntry, notePathShort);
       const tagsArray = getTagsForLibraryEntry(selectedEntry);
       const authors = formatPrimaryCreatorListForLibrary(selectedEntry.creators || [], divider, this.settings.nameFormat);
@@ -5739,6 +5772,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
         url: selectedEntry.url || "",
         zoteroLink: selectedEntry.select || selectedEntry.uri || "",
         pdfLink: ((pdfAttachment == null ? void 0 : pdfAttachment.select) || "").replace("select", "open-pdf"),
+        pdfPath: (pdfAttachment == null ? void 0 : pdfAttachment.path) || "",
         pdfName: ((pdfAttachment == null ? void 0 : pdfAttachment.path) || "").split(/[\\/]/).pop() || "",
         rawEntry: selectedEntry,
         rawData: data,
@@ -5751,12 +5785,45 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     entries.sort((firstEntry, secondEntry) => secondEntry.dateAdded.localeCompare(firstEntry.dateAdded) || firstEntry.citeKey.localeCompare(secondEntry.citeKey));
     return entries;
   }
+  prepareNotePath(entry) {
+    Object.assign(entry, noteNameFields(entry));
+    return createNoteTitle(entry, this.settings.exportTitle, this.settings.exportPath);
+  }
+  // Check the entire source, including unchanged items, before starting a batch.
+  planNoteWrites(data, selected) {
+    const targets = new Set(selected);
+    const paths = /* @__PURE__ */ new Map();
+    if (!targets.size) return paths;
+    const owners = /* @__PURE__ */ new Map();
+    for (const entry of /* @__PURE__ */ new Set([...data.items, ...selected])) {
+      const path = this.prepareNotePath(entry);
+      const key = path.normalize("NFC").toLowerCase();
+      const owner = owners.get(key);
+      if (owner && (targets.has(owner) || targets.has(entry))) {
+        throw new Error(`Note path conflict: ${path} (${owner.citationKey}, ${entry.citationKey}). Include a unique {{citeKey}} in the note title.`);
+      }
+      owners.set(key, entry);
+      if (targets.has(entry)) paths.set(entry, path);
+    }
+    return paths;
+  }
   async updateLibraryEntries(data) {
+    var _a;
     const bibtexArray = [];
     const lastUpdate = new Date(this.settings.lastUpdateDate);
+    const startedAt = /* @__PURE__ */ new Date();
+    const pending = [];
     for (let index = 0; index < data.items.length; index++) {
       const selectedEntry = data.items[index];
-      if (Object.prototype.hasOwnProperty.call(selectedEntry, "citationKey") == false) continue;
+      const resolvedCiteKey = resolveCitationKey({
+        nativeCitationKey: selectedEntry.citationKey,
+        extra: typeof selectedEntry.extra === "string" ? selectedEntry.extra : "",
+        bbtCitationKey: selectedEntry.itemKey ? (_a = this.bbtCitationKeys) == null ? void 0 : _a.get(selectedEntry.itemKey) : void 0,
+        itemKey: selectedEntry.itemKey || ""
+      });
+      if (!resolvedCiteKey) continue;
+      selectedEntry.citationKey = resolvedCiteKey;
+      selectedEntry.citeKey = resolvedCiteKey;
       const noteDateModifiedArray = [];
       noteDateModifiedArray.push(selectedEntry.dateModified);
       if (selectedEntry.notes) {
@@ -5771,13 +5838,15 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       });
       const datemodified = new Date(noteDateModifiedArray[0]);
       if (datemodified < lastUpdate) continue;
-      if (this.settings.updateLibrary === "Only update existing notes" && !await this.app.vault.adapter.exists(createNoteTitle(selectedEntry, this.settings.exportTitle, this.settings.exportPath))) {
-        continue;
-      }
-      await this.createNote(selectedEntry, data);
-      bibtexArray.push(selectedEntry.citationKey);
+      pending.push(selectedEntry);
     }
-    this.settings.lastUpdateDate = /* @__PURE__ */ new Date();
+    const paths = this.planNoteWrites(data, pending);
+    for (const [entry, path] of paths) {
+      if (this.settings.updateLibrary === "Only update existing notes" && !await this.app.vault.adapter.exists(path)) continue;
+      await this.createNote(entry, data, paths);
+      bibtexArray.push(entry.citationKey);
+    }
+    this.settings.lastUpdateDate = startedAt;
     await this.saveSettings();
     await this.refreshLibraryViews();
     if (this.settings.autoExportLibraryTable === true) {
@@ -5932,9 +6001,6 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       this.settings.multipleFieldsDivider,
       this.settings.nameFormat
     );
-    if (Object.prototype.hasOwnProperty.call(selectedEntry, "date")) {
-      selectedEntry.year = (selectedEntry.date.match(/\d{4}/g) || []).join(",");
-    }
     if (Object.prototype.hasOwnProperty.call(selectedEntry, "select")) {
       selectedEntry.localLibrary = "[Zotero](" + selectedEntry.select + ")";
       selectedEntry.localLibraryLink = selectedEntry.select;
@@ -5970,7 +6036,11 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       selectedEntry.citationFull = selectedEntry.citationFull.replace("** ", "");
       selectedEntry.citationFull = selectedEntry.citationFull.replace("pp. ", "");
     }
-    const templateEntry = attachmentTemplateFields(selectedEntry);
+    const templateEntry = {
+      ...attachmentTemplateFields(selectedEntry),
+      citekey: selectedEntry.citationKey,
+      citationkey: selectedEntry.citationKey
+    };
     note = replaceAllTemplates(Object.keys(templateEntry), note, templateEntry);
     note = note.replace(/```/g, "HEREISAPLACEHOLDERFORBACKTICK");
     note = note.replace(/`/g, "'");
@@ -7095,6 +7165,23 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     return template;
   }
   compareOldNewNote(existingNote, newNote, authorKey) {
+    var _a;
+    if (this.settings.saveManualEdits === "Select Section") {
+      const start = this.settings.saveManualEditsStart;
+      const end = this.settings.saveManualEditsEnd;
+      const bounds = (text2) => {
+        const from = start ? text2.indexOf(start) : 0;
+        const to = end ? text2.indexOf(end, from + start.length) : text2.length;
+        if (from < 0 || to < 0) {
+          throw new Error("Cannot preserve the selected section. Check the start and end markers in the note and template.");
+        }
+        return [from, to + end.length];
+      };
+      const [oldStart, oldEnd] = bounds(existingNote);
+      const [newStart, newEnd] = bounds(newNote);
+      return newNote.slice(0, newStart) + existingNote.slice(oldStart, oldEnd) + newNote.slice(newEnd);
+    }
+    authorKey = escapeRegExp(authorKey);
     const newLineRegex = RegExp(/\n/gm);
     const positionNewLine = [];
     let match = void 0;
@@ -7185,7 +7272,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
         const positionOldNoteMax = Math.max(...positionOldNote);
         newNoteInsertText.push(newNoteArray[indexLines]);
         newNoteInsertPosition.push(
-          positionNewLine.filter((pos) => pos > positionOldNoteMax)[0]
+          (_a = positionNewLine.find((pos) => pos > positionOldNoteMax)) != null ? _a : existingNote.length
         );
       }
     }
@@ -7198,69 +7285,28 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       const insertPosition = newNoteInsertPosition[indexNoteElements];
       existingNote = existingNote.slice(0, insertPosition) + doubleSpaceAdd + "\n" + insertText + existingNote.slice(insertPosition);
     }
-    if (this.settings.saveManualEdits == "Save Entire Note") {
-      return existingNote;
-    }
-    if (this.settings.saveManualEdits == "Select Section") {
-      const startSave = this.settings.saveManualEditsStart;
-      const endSave = this.settings.saveManualEditsEnd;
-      let startSaveOld = 0;
-      if (startSave !== "") {
-        startSaveOld = existingNote.indexOf(startSave);
-      }
-      if (startSaveOld < 0) {
-        startSaveOld = 0;
-      }
-      let endSaveOld = existingNote.length;
-      if (endSave !== "") {
-        endSaveOld = existingNote.indexOf(endSave) + endSave.length;
-      }
-      if (endSaveOld < 0) {
-        endSaveOld = existingNote.length;
-      }
-      const existingNotePreserved = existingNote.substring(
-        startSaveOld,
-        endSaveOld
-      );
-      let startSaveNew = 0;
-      if (startSave !== "") {
-        startSaveNew = newNote.indexOf(startSave);
-      }
-      if (startSaveNew < 0) {
-        startSaveNew = 0;
-      }
-      let endSaveNew = newNote.length;
-      if (endSave !== "") {
-        endSaveNew = newNote.indexOf(endSave) + endSave.length;
-      }
-      if (endSaveNew < 0) {
-        endSaveNew = newNote.length;
-      }
-      const newNotePreservedBefore = newNote.substring(0, startSaveNew);
-      const newNotePreservedAfter = newNote.substring(
-        endSaveNew,
-        newNote.length
-      );
-      const newNoteCombined = newNotePreservedBefore + existingNotePreserved + newNotePreservedAfter;
-      return newNoteCombined;
-    }
+    return existingNote;
   }
-  async createNote(selectedEntry, data) {
-    const authorKey = createAuthorKey(selectedEntry.creators);
-    selectedEntry.authorKey = authorKey;
-    selectedEntry.authorKeyInitials = createAuthorKeyInitials(selectedEntry.creators);
-    selectedEntry.authorKeyFullName = createAuthorKeyFullName(selectedEntry.creators);
+  async createNote(selectedEntry, data, paths = this.planNoteWrites(data, [selectedEntry])) {
+    var _a, _b, _c;
+    const noteTitleFull = paths.get(selectedEntry);
+    if (!noteTitleFull || noteTitleFull !== this.prepareNotePath(selectedEntry)) {
+      throw new Error("Note path changed during import. Please retry.");
+    }
+    const authorKey = selectedEntry.authorKey;
+    const existing = await this.app.vault.adapter.exists(noteTitleFull) ? await this.app.vault.adapter.read(noteTitleFull) : null;
+    if (existing !== null) {
+      const storedKey = ((_a = existing.match(/^[ \t]*-\s*\*\*CiteKey\*\*:[ \t]*(\S+)/im)) == null ? void 0 : _a[1]) || ((_c = (_b = existing.match(/^---\r?\n([\s\S]*?)\r?\n---/)) == null ? void 0 : _b[1].match(/^cit(?:e|ation)\s*key:[ \t]*["']?([^"'\s]+)/im)) == null ? void 0 : _c[1]);
+      if (storedKey && !/^\{\{cit(?:e|ation)key\}\}$/i.test(storedKey) && storedKey !== selectedEntry.citationKey) {
+        throw new Error("Note belongs to " + storedKey + ": " + noteTitleFull);
+      }
+    }
     const bugout = new DebugLog(this.settings.debugMode);
     const templateNote = this.importTemplate();
     bugout.log("Template: \n" + templateNote);
     let litnote = this.parseMetadata(selectedEntry, templateNote);
     bugout.log(selectedEntry);
     litnote = this.parseCollection(selectedEntry, data, litnote);
-    const noteTitleFull = createNoteTitle(
-      selectedEntry,
-      this.settings.exportTitle,
-      this.settings.exportPath
-    );
     const resultAnnotations = await this.extractAnnotation(
       selectedEntry,
       noteTitleFull
@@ -7342,13 +7388,12 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       missingFieldSetting,
       this.settings.missingfieldreplacement
     );
-    if (this.settings.saveManualEdits !== "Overwrite Entire Note" && await this.app.vault.adapter.exists(noteTitleFull)) {
-      const existingNoteAll = await this.app.vault.adapter.read(noteTitleFull);
-      litnote = this.compareOldNewNote(
-        existingNoteAll,
-        litnote,
-        authorKey
-      );
+    if (existing !== null && this.settings.saveManualEdits !== "Overwrite Entire Note") {
+      try {
+        litnote = this.compareOldNewNote(existing, litnote, authorKey);
+      } catch (error) {
+        throw new Error(noteTitleFull + ": " + (error instanceof Error ? error.message : String(error)));
+      }
     }
     bugout.log("NoteTitleFull: " + noteTitleFull);
     bugout.log("Final Note: " + litnote);
@@ -7356,16 +7401,24 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     if (this.settings.debugMode === true) {
       bugout.downloadLog();
     }
-    await this.writeNote(noteTitleFull, litnote);
+    await this.writeNote(noteTitleFull, litnote, existing);
     new import_obsidian5.Notice(`Imported ${selectedEntry.citationKey}!`);
   }
-  async writeNote(path, content) {
+  async writeNote(path, content, original) {
     const notePath = vaultRelativePath(path);
-    const folder = notePath.slice(0, notePath.lastIndexOf("/"));
+    const folder = notePath.split("/").slice(0, -1).join("/");
     if (folder && !await this.app.vault.adapter.exists(folder)) await this.app.vault.adapter.mkdir(folder);
     const existing = this.app.vault.getAbstractFileByPath(notePath);
-    if (existing instanceof import_obsidian5.TFile) await this.app.vault.modify(existing, content);
-    else await this.app.vault.create(notePath, content);
+    const conflict = () => new Error("Note changed during import. Please retry: " + notePath);
+    if (existing instanceof import_obsidian5.TFile) {
+      await this.app.vault.process(existing, (current) => {
+        if (original !== void 0 && original !== current) throw conflict();
+        return content;
+      });
+    } else {
+      if (typeof original === "string") throw conflict();
+      await this.app.vault.create(notePath, content);
+    }
   }
   async updateCurrentNote() {
     const currentFile = this.app.workspace.getActiveFile();

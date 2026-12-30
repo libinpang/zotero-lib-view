@@ -1,6 +1,7 @@
+import { noteNameFields } from "./note-names";
 import { DebugLog } from "./debug-log";
-import { parseBibData, isRecord, createAnnotationElements } from "./bib-data";
-import { copyExternalImage } from "./desktop-files";
+import { parseBibData, isRecord, createAnnotationElements, resolveCitationKey } from "./bib-data";
+import { copyExternalImage, openExternalPdf } from "./desktop-files";
 import {
 	clampLibraryColumnWidth,
 	estimateLibraryColumnWidths,
@@ -14,7 +15,7 @@ import {
 } from "./library-table";
 import { loadNodeFs, loadNodePath } from "./node-builtins";
 import { desktopNodeHttpGet, fetchZoteroLocalApiBibData, normalizeLocalApiBaseUrl, type LocalApiHttpGet } from "./sources/zotero-local-api";
-import { readZoteroSqliteBibData, resolveSqliteDatabasePaths } from "./sources/zotero-sqlite";
+import { loadOptionalBbtCitationKeys, readZoteroSqliteBibData, resolveSqliteDatabasePaths } from "./sources/zotero-sqlite";
 import ColorClassifier, { Palette, AlgorithmTypes } from "color-classifier"
 import { Plugin, Notice, Platform, normalizePath, ItemView, MarkdownView, setIcon, requestUrl, TFile, TAbstractFile, WorkspaceLeaf } from "obsidian";
 import TurndownService from 'turndown';
@@ -46,6 +47,7 @@ import {
 
 import {
 	createAuthorKey,
+	escapeRegExp,
 	attachmentTemplateFields,
 	createCreatorList,
 	createNoteTitle,
@@ -93,7 +95,8 @@ const LEGACY_LIBRARY_COLUMN_MAP: Record<string, string> = {
 	"dateAdded|Added": "Added",
 };
 
-class ZoteroLibraryView extends ItemView {
+export class ZoteroLibraryView extends ItemView {
+	private searchQuery = "";
 	plugin: ZoteroLibraryPlugin;
 	sortColumn: string;
 	sortDirection: "asc" | "desc";
@@ -163,35 +166,47 @@ class ZoteroLibraryView extends ItemView {
 		container.empty();
 		container.addClass("zotero-lib-view");
 
+		const header = container.createDiv({ cls: "zotero-library-header" });
+		const identity = header.createDiv({ cls: "zotero-library-identity" });
+		setIcon(identity.createSpan({ cls: "zotero-library-logo" }), "library");
+		const titleWrap = identity.createDiv({ cls: "zotero-library-title-wrap" });
+		titleWrap.createEl("h2", { text: "Zotero Lib View" });
+		const source = this.plugin.getDataSourceLabel();
+		titleWrap.createEl("p", { text: source, attr: { title: source } });
+
+		const status = container.createDiv({ cls: "zotero-library-empty", text: "Loading library…", attr: { role: "status" } });
 		const data = await this.plugin.loadBibData(true);
+		if (!container.contains(status)) return;
 		if (data == null) {
-			container.createEl("p", { text: this.plugin.getDataSourceMissingMessage() });
+			status.setText(this.plugin.getDataSourceMissingMessage());
 			return;
 		}
+		status.remove();
 
 		const entries = this.plugin.buildLibraryEntries(data);
-
-		const header = container.createDiv({ cls: "zotero-library-header" });
-		const titleWrap = header.createDiv({ cls: "zotero-library-title-wrap" });
-		titleWrap.createEl("h2", { text: "Zotero Lib View" });
-		titleWrap.createEl("p", {
-			text: `Source: ${this.plugin.getDataSourceLabel()}`,
+		const toolbar = header.createDiv({ cls: "zotero-library-toolbar" });
+		const searchGroup = toolbar.createDiv({ cls: "zotero-library-search-group" });
+		const search = searchGroup.createDiv({ cls: "zotero-library-search" });
+		setIcon(search.createSpan(), "search");
+		const searchInput = search.createEl("input", {
+			type: "search",
+			placeholder: "Search cite key, title, authors, tags…",
+			attr: { "aria-label": "Search library" },
 		});
-
-		const controls = header.createDiv({ cls: "zotero-library-controls" });
-		const searchInput = controls.createEl("input");
-		searchInput.type = "search";
-		searchInput.placeholder = "Search cite key, title, authors, tags...";
-
+		searchInput.value = this.searchQuery;
+		const resultCount = searchGroup.createSpan({ cls: "zotero-library-count", attr: { role: "status" } });
+		const controls = toolbar.createDiv({ cls: "zotero-library-controls" });
 		const resetWidthsButton = controls.createEl("button", {
 			text: "Reset Widths",
 		});
+		setIcon(resetWidthsButton.createSpan(), "columns-3");
 		resetWidthsButton.setAttr("aria-label", "Reset all Library View column widths to default");
 		resetWidthsButton.hidden = true;
 
 		const refreshButton = controls.createEl("button", {
 			text: "Refresh",
 		});
+		setIcon(refreshButton.createSpan(), "refresh-cw");
 		refreshButton.setAttr("aria-label", "Reload library from the configured Zotero data source");
 		refreshButton.addEventListener("click", () => {
 			this.plugin.runTask(this.renderLibrary());
@@ -201,27 +216,31 @@ class ZoteroLibraryView extends ItemView {
 			text: "Export Table",
 			cls: "mod-cta",
 		});
+		setIcon(exportTableButton.createSpan(), "download");
 		exportTableButton.setAttr("aria-label", "Export Library View as a Markdown table");
 		exportTableButton.addEventListener("click", () => {
 			this.plugin.runTask(this.plugin.exportLibraryTable(false));
 		});
 
 		const stats = container.createDiv({ cls: "zotero-library-stats" });
-		const years = entries.map(entry => Number(entry.year)).filter(year => Number.isFinite(year));
+		const years = entries.map(entry => Number(entry.year)).filter(year => Number.isFinite(year) && year > 0);
 		const tags = [...new Set(entries.flatMap(entry => entry.tagsArray))];
 		const publications = [...new Set(entries.map(entry => entry.publication).filter(value => value !== ""))];
-		const yearSummary = years.length > 0 ? `${Math.min(...years)}-${Math.max(...years)}` : "N/A";
+		const yearSummary = years.length > 0 ? `${Math.min(...years)}–${Math.max(...years)}` : "N/A";
 
 		[
-			["References", String(entries.length)],
-			["Years", yearSummary],
-			["Tags", String(tags.length)],
-			["Publications", String(publications.length)],
-		].forEach(([label, value]) => {
+			["References", "book-open", String(entries.length)],
+			["Years", "calendar-days", yearSummary],
+			["Tags", "tags", String(tags.length)],
+			["Publications", "newspaper", String(publications.length)],
+		].forEach(([label, icon, value]) => {
 			const statCard = stats.createDiv({ cls: "zotero-library-stat" });
+			setIcon(statCard.createSpan({ cls: "zotero-library-stat-icon" }), icon);
 			statCard.createDiv({ cls: "zotero-library-stat-label", text: label });
 			statCard.createDiv({ cls: "zotero-library-stat-value", text: value });
 		});
+
+		const empty = container.createDiv({ cls: "zotero-library-empty" });
 
 		const tableWrap = container.createDiv({ cls: "zotero-library-table-wrap" });
 		tableWrap.setAttr("role", "region");
@@ -302,12 +321,16 @@ class ZoteroLibraryView extends ItemView {
 			return nextWidths[index];
 		};
 
-		const persistColumnWidth = (index: number, width: number) => {
+		const persistColumnWidths = () => {
 			const nextWidths = sanitizeLibraryColumnWidths(
 				this.plugin.settings.libraryViewColumnWidths,
 				column => this.plugin.normalizeLibraryColumn(column),
 			);
-			nextWidths[normalizedColumns[index]] = clampLibraryColumnWidth(width);
+			// Persist the actual layout, including neighbours affected by this drag.
+			// The final column always takes the remaining space.
+			currentWidths.slice(0, -1).forEach((currentWidth, columnIndex) => {
+				nextWidths[normalizedColumns[columnIndex]] = clampLibraryColumnWidth(currentWidth);
+			});
 			this.plugin.settings.libraryViewColumnWidths = nextWidths;
 			resetWidthsButton.hidden = false;
 			this.plugin.runTask(this.plugin.saveSettings());
@@ -395,6 +418,7 @@ class ZoteroLibraryView extends ItemView {
 			};
 
 			sortButton.addEventListener("click", sortHandler);
+			if (index === visibleColumns.length - 1) return;
 
 			const resizer = th.createDiv({
 				cls: "zotero-library-col-resizer",
@@ -426,8 +450,8 @@ class ZoteroLibraryView extends ItemView {
 					event.stopPropagation();
 					const step = event.shiftKey ? 48 : 16;
 					const delta = event.key === "ArrowLeft" ? -step : step;
-					const nextWidth = applyColumnResizeLive(currentWidths.slice(), index, currentWidths[index] + delta);
-					persistColumnWidth(index, nextWidth);
+					applyColumnResizeLive(currentWidths.slice(), index, currentWidths[index] + delta);
+					persistColumnWidths();
 				} else if (event.key === "Home" || event.key === "Backspace" || event.key === "Delete") {
 					event.preventDefault();
 					event.stopPropagation();
@@ -503,7 +527,7 @@ class ZoteroLibraryView extends ItemView {
 					finishCleanup();
 					const finalWidth = applyColumnResizeLive(startWidths, index, pendingWidth);
 					if (didMove || finalWidth !== startWidth) {
-						persistColumnWidth(index, finalWidth);
+						persistColumnWidths();
 					}
 				};
 
@@ -521,13 +545,7 @@ class ZoteroLibraryView extends ItemView {
 
 		const tbody = table.createTBody();
 		const openEntryPdf = (entry: LibraryEntry) => {
-			const pdfFile = (entry.pdfName && this.plugin.app.metadataCache.getFirstLinkpathDest(entry.pdfName, "")) ||
-				this.plugin.app.metadataCache.getFirstLinkpathDest(entry.citeKey + ".pdf", "");
-			if (pdfFile instanceof TFile) {
-				this.plugin.runTask(this.plugin.openFileReusingLeaf(pdfFile));
-			} else if (entry.pdfLink !== "") {
-				window.open(entry.pdfLink, "_blank");
-			}
+			this.plugin.runTask(this.plugin.openLibraryPdf(entry));
 		};
 
 		const renderRows = (query: string) => {
@@ -536,6 +554,15 @@ class ZoteroLibraryView extends ItemView {
 			const filteredEntries = normalizedQuery === "" ?
 				entries.slice() :
 				entries.filter(entry => entry.searchText.includes(normalizedQuery));
+
+			const count = filteredEntries.length;
+			resultCount.setText(normalizedQuery ? `${count} of ${entries.length}` : `${count} ${count === 1 ? "result" : "results"}`);
+			empty.hidden = count > 0;
+			tableWrap.hidden = count === 0;
+			if (!count) {
+				empty.setText(entries.length ? "No matching references. Try another search." : "No references in this library.");
+				return;
+			}
 
 			filteredEntries.sort((firstEntry, secondEntry) => this.plugin.compareLibraryEntries(firstEntry, secondEntry, this.sortColumn, this.sortDirection));
 
@@ -561,7 +588,8 @@ class ZoteroLibraryView extends ItemView {
 					if (field === "itemType" || field === "Type") { row.insertCell().setText(entry.itemType); return; }
 					if (field === "title" || field === "Title") {
 						const titleCell = row.insertCell();
-						if (entry.pdfLink !== "") {
+						titleCell.addClass("zotero-library-title");
+						if (entry.pdfLink || entry.pdfPath) {
 							const titleLink = titleCell.createEl("a", { text: entry.title, href: "#" });
 							titleLink.addEventListener("click", (event) => {
 								event.preventDefault();
@@ -574,7 +602,11 @@ class ZoteroLibraryView extends ItemView {
 					}
 					if (field === "creators" || field === "Authors") { row.insertCell().setText(entry.authors); return; }
 					if (field === "publicationTitle" || field === "Publication") { row.insertCell().setText(entry.publication); return; }
-					if (field === "tags" || field === "Tags") { row.insertCell().setText(entry.tags); return; }
+					if (field === "tags" || field === "Tags") {
+						const cell = row.insertCell();
+						entry.tagsArray.forEach(tag => cell.createSpan({ cls: "zotero-library-tag", text: tag }));
+						return;
+					}
 					if (field === "collections" || field === "Collections") { row.insertCell().setText(entry.collections); return; }
 					if (field === "parentCollections" || field === "Parent Collections") { row.insertCell().setText(entry.parentCollections); return; }
 					if (field === "dateAdded" || field === "Added") { row.insertCell().setText(entry.dateAddedShort); return; }
@@ -584,7 +616,7 @@ class ZoteroLibraryView extends ItemView {
 						const actionsWrap = actionsCell.createDiv({ cls: "zotero-library-actions" });
 
 						// Check for PDF link
-						if (entry.pdfLink !== "") {
+						if (entry.pdfLink || entry.pdfPath) {
 							const pdfButton = actionsWrap.createEl("button", { text: "PDF" });
 							pdfButton.addEventListener("click", () => {
 								openEntryPdf(entry);
@@ -623,17 +655,24 @@ class ZoteroLibraryView extends ItemView {
 		};
 
 		searchInput.oninput = () => {
-			renderRows(searchInput.value);
+			this.searchQuery = searchInput.value;
+			renderRows(this.searchQuery);
 		};
 
 		updateSortIndicators();
 		renderRows("");
 		measureNaturalWidthsFromDom();
+		if (this.searchQuery) renderRows(this.searchQuery);
 		applySavedColumnWidths();
 
 		let lastContainerWidth = tableWrap.clientWidth;
 		if (typeof ResizeObserver !== "undefined") {
-			this.resizeObserver = new ResizeObserver(() => {
+			this.resizeObserver = new ResizeObserver(changes => {
+				for (const change of changes) {
+					if (change.target === thead && change.contentRect.height > 0) {
+						tableWrap.style.setProperty("--zlv-header-height", `${change.contentRect.height}px`);
+					}
+				}
 				if (this.activeResizeCleanup != null) return;
 				const nextContainerWidth = tableWrap.clientWidth;
 				if (nextContainerWidth <= 0) return;
@@ -643,12 +682,13 @@ class ZoteroLibraryView extends ItemView {
 					applySavedColumnWidths();
 					return;
 				}
-				if (Math.abs(nextContainerWidth - lastContainerWidth) >= 2) {
+				if (nextContainerWidth !== lastContainerWidth) {
 					lastContainerWidth = nextContainerWidth;
 					applySavedColumnWidths();
 				}
 			});
 			this.resizeObserver.observe(tableWrap);
+			this.resizeObserver.observe(thead);
 		}
 	}
 }
@@ -667,10 +707,12 @@ export default class ZoteroLibraryPlugin extends Plugin {
 	isAutoImportRunning: boolean;
 	discoveredLibraryFields: string[];
 	discoveredSubFields: Record<string, string[]>;
+	bbtCitationKeys: Map<string, string>;
 	externalSqliteWatcher: { close(): void } | null;
 
 	async onload() {
 		await this.loadSettings();
+		this.bbtCitationKeys = new Map();
 		this.externalSqliteWatcher = null;
 		await this.refreshDiscoveredLibraryFields(true);
 
@@ -926,6 +968,26 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		await this.app.workspace.getLeaf(true).openFile(file);
 	}
 
+	async openLibraryPdf(entry: LibraryEntry) {
+		const path = (entry.pdfPath || "").replace(/\\/g, "/");
+		const absolute = /^(?:\/|[a-z]:\/|file:\/\/)/i.test(path);
+		const exact = !absolute && path && this.app.vault.getAbstractFileByPath(normalizePath(path));
+		if (exact instanceof TFile && /\.pdf$/i.test(exact.path)) {
+			await this.openFileReusingLeaf(exact);
+			return;
+		}
+		if (absolute && !entry.pdfLink && Platform.isDesktop && await openExternalPdf(path)) return;
+		const file = (entry.pdfName && this.app.metadataCache.getFirstLinkpathDest(entry.pdfName, "")) ||
+			this.app.metadataCache.getFirstLinkpathDest(entry.citeKey + ".pdf", "");
+		if (file instanceof TFile && /\.pdf$/i.test(file.path)) {
+			await this.openFileReusingLeaf(file);
+		} else if (entry.pdfLink) {
+			window.open(entry.pdfLink, "_blank");
+		} else {
+			new Notice("PDF not found. Check the attachment path or Zotero link.");
+		}
+	}
+
 	async openOrCreateLibraryEntryNote(entry: LibraryEntry) {
 		if (entry.noteFile) {
 			await this.openFileReusingLeaf(entry.noteFile);
@@ -1137,19 +1199,14 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			}
 		};
 
-		const scheduleRefreshForReferenceNote = (file: TAbstractFile) => {
+		const scheduleRefreshForReferenceNote = (file: TAbstractFile, oldPath?: string) => {
 			const tablePath = this.getLibraryTableOutputPath();
-			if (file.path === tablePath) return;
-
-			const exportPath = normalizePath(this.settings.exportPath || "");
-			if (exportPath === "") return;
-
-			if (file.path.startsWith(exportPath + "/") && file.path.endsWith(".md")) {
-				this.scheduleLibraryViewRefresh();
-				if (this.settings.autoExportLibraryTable === true) {
-					this.scheduleLibraryTableExport();
-				}
-			}
+			const exportPath = this.settings.exportPath ? normalizePath(this.settings.exportPath).replace(/^\/+|\/+$/g, "") : "";
+			const matches = [file.path, oldPath].some(path => path && path !== tablePath &&
+				/\.md$/i.test(path) && (exportPath ? path.startsWith(exportPath + "/") : !path.includes("/")));
+			if (!matches) return;
+			this.scheduleLibraryViewRefresh();
+			if (this.settings.autoExportLibraryTable === true) this.scheduleLibraryTableExport();
 		};
 
 		this.registerEvent(this.app.vault.on("modify", (file) => {
@@ -1166,8 +1223,8 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			scheduleRefreshForReferenceNote(file);
 		}));
 
-		this.registerEvent(this.app.vault.on("rename", (file) => {
-			scheduleRefreshForReferenceNote(file);
+		this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+			scheduleRefreshForReferenceNote(file, oldPath);
 		}));
 	}
 
@@ -1203,8 +1260,9 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			if (updatedEntries.length > 0) {
 				new Notice(`Zotero Lib View auto-imported ${updatedEntries.length} updated reference(s)`);
 			}
-		} catch {
-			new Notice("Zotero Lib View auto-import failed");
+		} catch (error) {
+			const detail = error instanceof Error ? error.message : String(error);
+			new Notice(`Zotero Lib View auto-import failed: ${detail}`);
 		} finally {
 			this.isAutoImportRunning = false;
 		}
@@ -1302,6 +1360,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			}
 			try {
 				const result = await readZoteroSqliteBibData(this.settings.zoteroDataDir);
+				this.bbtCitationKeys = result.bbtCitationKeys;
 				this.discoveredLibraryFields = discoverLibraryFieldNames(result.data);
 				this.discoveredSubFields = discoverLibrarySubFields(result.data);
 				return result.data;
@@ -1310,6 +1369,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 					const detail = error instanceof Error ? error.message : String(error);
 					new Notice(`Failed to read Zotero SQLite database: ${detail}`);
 				}
+				this.bbtCitationKeys = new Map();
 				this.discoveredLibraryFields = [];
 				this.discoveredSubFields = {};
 				return undefined;
@@ -1339,7 +1399,11 @@ export default class ZoteroLibraryPlugin extends Plugin {
 							headers: response.headers || {},
 						};
 					};
-				const result = await fetchZoteroLocalApiBibData(apiUrl, httpGet);
+				const bbtCitationKeys = Platform.isDesktop
+					? await loadOptionalBbtCitationKeys(this.settings.zoteroDataDir)
+					: new Map<string, string>();
+				this.bbtCitationKeys = bbtCitationKeys;
+				const result = await fetchZoteroLocalApiBibData(apiUrl, httpGet, bbtCitationKeys);
 				this.discoveredLibraryFields = discoverLibraryFieldNames(result.data);
 				this.discoveredSubFields = discoverLibrarySubFields(result.data);
 				return result.data;
@@ -1348,6 +1412,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 					const detail = error instanceof Error ? error.message : String(error);
 					new Notice(`Failed to load from Zotero Local API: ${detail}`);
 				}
+				this.bbtCitationKeys = new Map();
 				this.discoveredLibraryFields = [];
 				this.discoveredSubFields = {};
 				return undefined;
@@ -1359,13 +1424,18 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			const exists = await this.app.vault.adapter.exists(bibPath);
 			if (!exists) {
 				if (!silent) new Notice("No BetterBibTex Json file found at " + bibPath);
+				this.bbtCitationKeys = new Map();
 				this.discoveredLibraryFields = [];
 				this.discoveredSubFields = {};
 				return undefined;
 			}
 
+			const bbtCitationKeys = Platform.isDesktop
+				? await loadOptionalBbtCitationKeys(this.settings.zoteroDataDir)
+				: new Map<string, string>();
+			this.bbtCitationKeys = bbtCitationKeys;
 			const rawdata = await this.app.vault.adapter.read(bibPath);
-			const data = parseBibData(rawdata);
+			const data = parseBibData(rawdata, bbtCitationKeys);
 
 			this.discoveredLibraryFields = discoverLibraryFieldNames(data);
 			this.discoveredSubFields = discoverLibrarySubFields(data);
@@ -1373,6 +1443,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			return data;
 		} catch {
 			if (!silent) new Notice("Failed to read BetterBibTex Json file");
+			this.bbtCitationKeys = new Map();
 			this.discoveredLibraryFields = [];
 			this.discoveredSubFields = {};
 			return undefined;
@@ -1398,17 +1469,17 @@ export default class ZoteroLibraryPlugin extends Plugin {
 
 		for (let index = 0; index < data.items.length; index++) {
 			const selectedEntry = data.items[index];
-			if (Object.prototype.hasOwnProperty.call(selectedEntry, "citationKey") == false) continue;
+			const resolvedCiteKey = resolveCitationKey({
+				nativeCitationKey: selectedEntry.citationKey,
+				extra: typeof selectedEntry.extra === "string" ? selectedEntry.extra : "",
+				bbtCitationKey: selectedEntry.itemKey ? this.bbtCitationKeys?.get(selectedEntry.itemKey) : undefined,
+				itemKey: selectedEntry.itemKey || "",
+			});
+			if (!resolvedCiteKey) continue;
+			selectedEntry.citationKey = resolvedCiteKey;
+			selectedEntry.citeKey = resolvedCiteKey;
 
-			selectedEntry.authorKey = createAuthorKey(selectedEntry.creators);
-			selectedEntry.authorKeyInitials = createAuthorKeyInitials(selectedEntry.creators);
-			selectedEntry.authorKeyFullName = createAuthorKeyFullName(selectedEntry.creators);
-
-			if (Object.prototype.hasOwnProperty.call(selectedEntry, "date")) {
-				selectedEntry.year = (selectedEntry.date.match(/\d{4}/g) || []).join(",");
-			}
-
-			const notePathShort = createNoteTitle(selectedEntry, this.settings.exportTitle, this.settings.exportPath).replace(/^\/+/, "");
+			const notePathShort = this.prepareNotePath(selectedEntry);
 			const noteFile = this.resolveLibraryEntryNoteFile(selectedEntry, notePathShort);
 
 			const tagsArray = getTagsForLibraryEntry(selectedEntry);
@@ -1457,6 +1528,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				url: selectedEntry.url || "",
 				zoteroLink: selectedEntry.select || selectedEntry.uri || "",
 				pdfLink: (pdfAttachment?.select || "").replace("select", "open-pdf"),
+				pdfPath: pdfAttachment?.path || "",
 				pdfName: (pdfAttachment?.path || "").split(/[\\/]/).pop() || "",
 				rawEntry: selectedEntry,
 				rawData: data,
@@ -1472,13 +1544,47 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		return entries;
 	}
 
+	private prepareNotePath(entry: Reference): string {
+		Object.assign(entry, noteNameFields(entry));
+		return createNoteTitle(entry, this.settings.exportTitle, this.settings.exportPath);
+	}
+
+	// Check the entire source, including unchanged items, before starting a batch.
+	planNoteWrites(data: BibData, selected: Reference[]): Map<Reference, string> {
+		const targets = new Set(selected);
+		const paths = new Map<Reference, string>();
+		if (!targets.size) return paths;
+		const owners = new Map<string, Reference>();
+		for (const entry of new Set([...data.items, ...selected])) {
+			const path = this.prepareNotePath(entry);
+			const key = path.normalize("NFC").toLowerCase();
+			const owner = owners.get(key);
+			if (owner && (targets.has(owner) || targets.has(entry))) {
+				throw new Error(`Note path conflict: ${path} (${owner.citationKey}, ${entry.citationKey}). Include a unique {{citeKey}} in the note title.`);
+			}
+			owners.set(key, entry);
+			if (targets.has(entry)) paths.set(entry, path);
+		}
+		return paths;
+	}
+
 	async updateLibraryEntries(data: BibData) {
 		const bibtexArray: string[] = [];
 		const lastUpdate = new Date(this.settings.lastUpdateDate);
+		const startedAt = new Date();
+		const pending: Reference[] = [];
 
 		for (let index = 0; index < data.items.length; index++) {
 			const selectedEntry = data.items[index];
-			if (Object.prototype.hasOwnProperty.call(selectedEntry, "citationKey") == false) continue;
+			const resolvedCiteKey = resolveCitationKey({
+				nativeCitationKey: selectedEntry.citationKey,
+				extra: typeof selectedEntry.extra === "string" ? selectedEntry.extra : "",
+				bbtCitationKey: selectedEntry.itemKey ? this.bbtCitationKeys?.get(selectedEntry.itemKey) : undefined,
+				itemKey: selectedEntry.itemKey || "",
+			});
+			if (!resolvedCiteKey) continue;
+			selectedEntry.citationKey = resolvedCiteKey;
+			selectedEntry.citeKey = resolvedCiteKey;
 
 			const noteDateModifiedArray: string[] = [];
 			noteDateModifiedArray.push(selectedEntry.dateModified);
@@ -1499,15 +1605,17 @@ export default class ZoteroLibraryPlugin extends Plugin {
 
 			if (datemodified < lastUpdate) continue;
 
-			if (this.settings.updateLibrary === "Only update existing notes" && !(await this.app.vault.adapter.exists(createNoteTitle(selectedEntry, this.settings.exportTitle, this.settings.exportPath)))) {
-				continue;
-			}
-
-			await this.createNote(selectedEntry, data);
-			bibtexArray.push(selectedEntry.citationKey);
+			pending.push(selectedEntry);
 		}
 
-		this.settings.lastUpdateDate = new Date();
+		const paths = this.planNoteWrites(data, pending);
+		for (const [entry, path] of paths) {
+			if (this.settings.updateLibrary === "Only update existing notes" && !await this.app.vault.adapter.exists(path)) continue;
+			await this.createNote(entry, data, paths);
+			bibtexArray.push(entry.citationKey);
+		}
+
+		this.settings.lastUpdateDate = startedAt;
 		await this.saveSettings();
 		await this.refreshLibraryViews();
 		if (this.settings.autoExportLibraryTable === true) {
@@ -1740,10 +1848,6 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			this.settings.nameFormat
 		);
 
-		//Create field year
-		if (Object.prototype.hasOwnProperty.call(selectedEntry, "date")) {
-			selectedEntry.year = (selectedEntry.date.match(/\d{4}/g) || []).join(",");
-		}
 		//Create field ZoteroLocalLibrary
 		if (Object.prototype.hasOwnProperty.call(selectedEntry, "select")) {
 			selectedEntry.localLibrary =
@@ -1819,7 +1923,11 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		}
 
 		// Derived attachment fields must not overwrite the exported metadata.
-		const templateEntry = attachmentTemplateFields(selectedEntry);
+		const templateEntry = {
+			...attachmentTemplateFields(selectedEntry),
+			citekey: selectedEntry.citationKey,
+			citationkey: selectedEntry.citationKey,
+		};
 		note = replaceAllTemplates(Object.keys(templateEntry), note, templateEntry);
 
 
@@ -3639,6 +3747,23 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		newNote: string,
 		authorKey: string
 	) {
+		if (this.settings.saveManualEdits === "Select Section") {
+			const start = this.settings.saveManualEditsStart;
+			const end = this.settings.saveManualEditsEnd;
+			const bounds = (text: string) => {
+				const from = start ? text.indexOf(start) : 0;
+				const to = end ? text.indexOf(end, from + start.length) : text.length;
+				if (from < 0 || to < 0) {
+					throw new Error("Cannot preserve the selected section. Check the start and end markers in the note and template.");
+				}
+				return [from, to + end.length];
+			};
+			const [oldStart, oldEnd] = bounds(existingNote);
+			const [newStart, newEnd] = bounds(newNote);
+			return newNote.slice(0, newStart) + existingNote.slice(oldStart, oldEnd) + newNote.slice(newEnd);
+		}
+
+		authorKey = escapeRegExp(authorKey);
 		//Find the position of the line breaks in the old note
 		const newLineRegex = RegExp(/\n/gm);
 		const positionNewLine: number[] = [];
@@ -3768,7 +3893,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				const positionOldNoteMax = Math.max(...positionOldNote);
 				newNoteInsertText.push(newNoteArray[indexLines]);
 				newNoteInsertPosition.push(
-					positionNewLine.filter((pos) => pos > positionOldNoteMax)[0]
+					positionNewLine.find(pos => pos > positionOldNoteMax) ?? existingNote.length
 				);
 			}
 		}
@@ -3793,85 +3918,29 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				insertText +
 				existingNote.slice(insertPosition);
 		}
-		if (this.settings.saveManualEdits == "Save Entire Note") {
-			return existingNote;
-		}
-		if (this.settings.saveManualEdits == "Select Section") {
-			//identify the keyword marking the beginning and the end of the section not to be overwritten
-			const startSave = this.settings.saveManualEditsStart;
-			const endSave = this.settings.saveManualEditsEnd;
-
-			//identify the keyword identifying the beginning of the section to be preserved is empty, the position is the beginning of the string. Otherwise find the match in the text
-			let startSaveOld = 0;
-			if (startSave !== "") {
-				startSaveOld = existingNote.indexOf(startSave);
-			}
-			if (startSaveOld < 0) {
-				startSaveOld = 0;
-			}
-
-			//identify the keyword identifying the end of the section to be preserved. If is empty, the position is the end of the string. Otherwise find the match in the text
-			let endSaveOld: number = existingNote.length;
-			if (endSave !== "") {
-				endSaveOld = existingNote.indexOf(endSave) + endSave.length;
-			}
-			if (endSaveOld < 0) {
-				endSaveOld = existingNote.length;
-			}
-
-			//Find the sections of the existing note to be preserved
-			const existingNotePreserved = existingNote.substring(
-				startSaveOld,
-				endSaveOld
-			);
-
-			//identify the keyword identifying the beginning of the section to be preserved is empty, the position is the beginning of the string. Otherwise find the match in the text
-			let startSaveNew = 0;
-			if (startSave !== "") {
-				startSaveNew = newNote.indexOf(startSave);
-			}
-			if (startSaveNew < 0) {
-				startSaveNew = 0;
-			}
-
-			//identify the keyword identifying the ebd of the section to be preserved is empty, the position is the end of the string. Otherwise find the match in the text
-			let endSaveNew: number = newNote.length;
-			if (endSave !== "") {
-				endSaveNew = newNote.indexOf(endSave) + endSave.length;
-			}
-			if (endSaveNew < 0) {
-				endSaveNew = newNote.length;
-			}
-
-			//Find the sections of the existing note before the one to be preserved
-			const newNotePreservedBefore = newNote.substring(0, startSaveNew);
-			//Find the sections of the existing note after the one to be preserved
-			const newNotePreservedAfter = newNote.substring(
-				endSaveNew,
-				newNote.length
-			);
-
-			const newNoteCombined =
-				newNotePreservedBefore +
-				existingNotePreserved +
-				newNotePreservedAfter;
-
-			return newNoteCombined;
-		}
+		return existingNote;
 	}
 
 	async createNote(
 		selectedEntry: Reference,
-		data: BibData
+		data: BibData,
+		paths = this.planNoteWrites(data, [selectedEntry]),
 	) {
-		//Extract the reference within bracket to faciliate comparison
-		const authorKey = createAuthorKey(selectedEntry.creators);
-		//set the authorkey field (with or without first name) on the entry to use when creating the title and to replace in the template
-		selectedEntry.authorKey = authorKey;
-		selectedEntry.authorKeyInitials = createAuthorKeyInitials(selectedEntry.creators)
-		selectedEntry.authorKeyFullName = createAuthorKeyFullName(selectedEntry.creators)
-
-
+		const noteTitleFull = paths.get(selectedEntry);
+		if (!noteTitleFull || noteTitleFull !== this.prepareNotePath(selectedEntry)) {
+			throw new Error("Note path changed during import. Please retry.");
+		}
+		const authorKey = selectedEntry.authorKey;
+		const existing = await this.app.vault.adapter.exists(noteTitleFull)
+			? await this.app.vault.adapter.read(noteTitleFull) : null;
+		if (existing !== null) {
+			const storedKey = existing.match(/^[ \t]*-\s*\*\*CiteKey\*\*:[ \t]*(\S+)/im)?.[1]
+				|| existing.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1].match(/^cit(?:e|ation)\s*key:[ \t]*["']?([^"'\s]+)/im)?.[1];
+			// Older templates could leave the lowercase citekey placeholder unresolved.
+			if (storedKey && !/^\{\{cit(?:e|ation)key\}\}$/i.test(storedKey) && storedKey !== selectedEntry.citationKey) {
+				throw new Error("Note belongs to " + storedKey + ": " + noteTitleFull);
+			}
+		}
 
 		// Collect debug output only when explicitly enabled.
 		const bugout = new DebugLog(this.settings.debugMode);
@@ -3888,12 +3957,6 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		litnote = this.parseCollection(selectedEntry, data, litnote);
 
 
-		//Define the name and full path of the file to be exported
-		const noteTitleFull = createNoteTitle(
-			selectedEntry,
-			this.settings.exportTitle,
-			this.settings.exportPath
-		);
 		//Extract the annotation and the keyword from the text
 		const resultAnnotations = await this.extractAnnotation(
 			selectedEntry,
@@ -3986,22 +4049,12 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			missingFieldSetting,
 			this.settings.missingfieldreplacement
 		);
-		// Compare old note and new note
-		if (
-			this.settings.saveManualEdits !== "Overwrite Entire Note" &&
-			await this.app.vault.adapter.exists(noteTitleFull)
-		) {
-			//Check if the settings in settings.saveManualEdits are TRUE. In that case compare existing file with new notes. If false don't look at existing note
-			//Check if an old version exists. If the old version has annotations then add the new annotation to the old annotaiton
-
-			const existingNoteAll = await this.app.vault.adapter.read(noteTitleFull);
-
-
-			litnote = this.compareOldNewNote(
-				existingNoteAll,
-				litnote,
-				authorKey
-			);
+		if (existing !== null && this.settings.saveManualEdits !== "Overwrite Entire Note") {
+			try {
+				litnote = this.compareOldNewNote(existing, litnote, authorKey);
+			} catch (error) {
+				throw new Error(noteTitleFull + ": " + (error instanceof Error ? error.message : String(error)));
+			}
 		}
 
 		//Export the file
@@ -4011,18 +4064,26 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		if (this.settings.debugMode === true) {
 			bugout.downloadLog();
 		}
-		await this.writeNote(noteTitleFull, litnote);
+		await this.writeNote(noteTitleFull, litnote, existing);
 		new Notice(`Imported ${selectedEntry.citationKey}!`);
 	}
 
 
-	async writeNote(path: string, content: string) {
+	async writeNote(path: string, content: string, original?: string | null) {
 		const notePath = vaultRelativePath(path);
-		const folder = notePath.slice(0, notePath.lastIndexOf("/"));
+		const folder = notePath.split("/").slice(0, -1).join("/");
 		if (folder && !await this.app.vault.adapter.exists(folder)) await this.app.vault.adapter.mkdir(folder);
 		const existing = this.app.vault.getAbstractFileByPath(notePath);
-		if (existing instanceof TFile) await this.app.vault.modify(existing, content);
-		else await this.app.vault.create(notePath, content);
+		const conflict = () => new Error("Note changed during import. Please retry: " + notePath);
+		if (existing instanceof TFile) {
+			await this.app.vault.process(existing, current => {
+				if (original !== undefined && original !== current) throw conflict();
+				return content;
+			});
+		} else {
+			if (typeof original === "string") throw conflict();
+			await this.app.vault.create(notePath, content);
+		}
 	}
 
 	async updateCurrentNote() {

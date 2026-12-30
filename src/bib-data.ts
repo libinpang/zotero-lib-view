@@ -1,5 +1,40 @@
 import type { AnnotationElements, BibData, Collection, Creator, Reference } from "./types";
 
+const CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
+
+export function extractCitationKeyFromExtra(extra: string): string {
+    if (!extra) return "";
+    const match = extra.match(CITATION_KEY_EXTRA_RE);
+    return match ? match[1].trim() : "";
+}
+
+export function getCitationKeyCandidates(options: {
+    nativeCitationKey?: string;
+    extra?: string;
+    bbtCitationKey?: string;
+    itemKey?: string;
+}): string[] {
+    const candidates: string[] = [];
+    const push = (raw: string | undefined): void => {
+        const value = (raw || "").trim();
+        if (value && !candidates.includes(value)) candidates.push(value);
+    };
+    push(options.nativeCitationKey);
+    push(extractCitationKeyFromExtra(options.extra || ""));
+    push(options.bbtCitationKey);
+    push(options.itemKey);
+    return candidates;
+}
+
+export function resolveCitationKey(options: {
+    nativeCitationKey?: string;
+    extra?: string;
+    bbtCitationKey?: string;
+    itemKey: string;
+}): string {
+    return getCitationKeyCandidates(options)[0] || "";
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -45,10 +80,28 @@ export function createReference(value: Record<string, unknown> = {}): Reference 
     };
 }
 
-export function parseBibData(json: string): BibData {
+export function parseBibData(json: string, bbtCitationKeys?: Map<string, string>): BibData {
     const value: unknown = JSON.parse(json);
     if (!isRecord(value) || !Array.isArray(value.items)) throw new Error("Expected a Better BibTeX library with an items array");
-    const items = (value.items as unknown[]).filter(isRecord).filter(item => typeof item.citationKey === "string" && !!item.citationKey).map(createReference);
+    const items = (value.items as unknown[])
+        .filter(isRecord)
+        .map(item => {
+            const itemKey = text(item.itemKey) || text(item.key);
+            const citationKey = resolveCitationKey({
+                nativeCitationKey: text(item.citationKey),
+                extra: text(item.extra),
+                bbtCitationKey: itemKey ? bbtCitationKeys?.get(itemKey) : undefined,
+                itemKey,
+            });
+            if (!citationKey) return null;
+            return createReference({
+                ...item,
+                ...(itemKey ? { itemKey } : {}),
+                citationKey,
+                citeKey: text(item.citeKey) || citationKey,
+            });
+        })
+        .filter((item): item is Reference => item !== null);
     const collections: Record<string, Collection> = {};
     if (isRecord(value.collections) || Array.isArray(value.collections)) {
         for (const [key, collection] of Object.entries(value.collections)) {

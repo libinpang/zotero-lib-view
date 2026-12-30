@@ -95,7 +95,13 @@ assert.ok(byKey.keyH1.control.validate(settings.keyKeyword));
 // Exercise custom column editing against the saved string format.
 function row() {
     const components = [];
-    const setting = {};
+    const elStub = () => ({
+        classes: new Set(),
+        attrs: {},
+        addClass(cls) { this.classes.add(cls); },
+        setAttribute(name, value) { this.attrs[name] = value; },
+    });
+    const setting = { settingEl: elStub() };
     for (const method of ['addText', 'addDropdown']) setting[method] = callback => {
         const component = { value: '', options: {}, events: {},
             setPlaceholder() { return this; },
@@ -104,7 +110,9 @@ function row() {
             onChange(callback) { this.change = callback; return this; },
             addOption(value, label) { this.options[value] = label; return this; },
         };
+        component.inputEl = elStub();
         component.selectEl = {
+            ...elStub(),
             empty() { component.options = {}; },
             addEventListener(name, callback) { component.events[name] = callback; },
         };

@@ -120,3 +120,7 @@ export function loadNodeHttpTransport(isHttps: boolean): Promise<NodeHttpTranspo
 export function loadNodeSqlite(): Promise<NodeSqliteModuleLike> {
 	return loadNodeBuiltin<NodeSqliteModuleLike>("node:sqlite");
 }
+
+export function loadElectronShell() {
+	return loadNodeBuiltin<{ shell: { openPath(path: string): Promise<string> } }>("electron");
+}

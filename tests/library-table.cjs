@@ -23,7 +23,6 @@ const {
 	MIN_LIBRARY_COLUMN_WIDTH,
 	MAX_LIBRARY_COLUMN_WIDTH,
 	DEFAULT_LIBRARY_COLUMN_WIDTH,
-	MAX_AUTO_LIBRARY_COLUMN_WIDTH,
 	clampLibraryColumnWidth,
 	estimateTextPixelWidth,
 	estimateLibraryColumnWidths,
@@ -160,8 +159,8 @@ const autoResolvedNarrow = resolveLibraryColumnWidths(
 	500,
 );
 assert.equal(autoResolvedNarrow.hasCustomWidths, false);
-assert.deepEqual([...autoResolvedNarrow.widths], [76, MAX_AUTO_LIBRARY_COLUMN_WIDTH, 220]);
-assert.equal(autoResolvedNarrow.totalWidth, 76 + MAX_AUTO_LIBRARY_COLUMN_WIDTH + 220);
+assert.ok(autoResolvedNarrow.widths.every(width => width >= MIN_LIBRARY_COLUMN_WIDTH));
+assert.equal(autoResolvedNarrow.totalWidth, 500);
 
 const autoResolvedWide = resolveLibraryColumnWidths(
 	["Year", "Title", "Custom|DOI|"],
@@ -193,6 +192,10 @@ const allCustomShort = resolveLibraryColumnWidths(
 	800,
 );
 assert.equal(allCustomShort.hasCustomWidths, true);
+assert.deepEqual([...allCustomShort.widths], [80, 200, 520]);
+const single = resolveLibraryColumnWidths(["Title"], { Title: 900 }, col => col, [420], 300);
+assert.equal(single.hasCustomWidths, false);
+assert.deepEqual([...single.widths], [300]);
 assert.equal(allCustomShort.totalWidth, 800, "Even when all columns are custom and short, table fills full container width");
 
 const autoShortFill = resolveLibraryColumnWidths(
@@ -204,7 +207,7 @@ const autoShortFill = resolveLibraryColumnWidths(
 );
 assert.equal(autoShortFill.hasCustomWidths, false);
 assert.equal(autoShortFill.totalWidth, 600, "Short auto columns fill full container width with zero right gap");
-assert.ok(autoShortFill.widths[1] > autoShortFill.widths[0], "Proportional fill preserves relative content width");
+assert.deepEqual([...autoShortFill.widths], [76, 524]);
 
 const draggedNarrower = [...resizeLibraryColumnWidths([180, 80, 460, 220, 200], 2, 360, 1140)];
 assert.equal(draggedNarrower[0], 180, "Columns left of dragged handle stay locked");
@@ -213,6 +216,11 @@ assert.equal(draggedNarrower[2], 360, "Dragged column adopts exact target width"
 assert.equal(draggedNarrower.reduce((a, b) => a + b, 0), 1140, "Shrinking a column keeps table filling full container width");
 
 const draggedWider = [...resizeLibraryColumnWidths([180, 80, 460, 220, 200], 2, 560, 1140)];
-assert.deepEqual(draggedWider, [180, 80, 560, 220, 200], "Widening past container grows table cleanly for horizontal scrolling");
+assert.deepEqual(draggedWider, [180, 80, 560, 220, 100]);
+assert.deepEqual(draggedNarrower, [180, 80, 360, 220, 300]);
+assert.deepEqual([...resizeLibraryColumnWidths([100, 200], 1, 120, 300)], [100, 200]);
+assert.deepEqual([...resizeLibraryColumnWidths([100, 100, 100], 0, 800, 300)], [300 - 2 * MIN_LIBRARY_COLUMN_WIDTH, MIN_LIBRARY_COLUMN_WIDTH, MIN_LIBRARY_COLUMN_WIDTH]);
+const tiny = resolveLibraryColumnWidths(["Year", "Title"], { Year: 200 }, col => col, [80, 300], 90);
+assert.deepEqual([...tiny.widths], [MIN_LIBRARY_COLUMN_WIDTH, MIN_LIBRARY_COLUMN_WIDTH]);
 
 console.log("Passed: library table Markdown rendering, sorting, escaping, path resolution, and full-width content-based column resizing.");

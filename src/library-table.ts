@@ -232,7 +232,7 @@ export function estimateTextPixelWidth(text: string): number {
 
 function estimateActionsCellWidth(entry: LibraryEntry): number {
 	const buttonWidths: number[] = [];
-	if (entry.pdfLink !== "") buttonWidths.push(48);
+	if (entry.pdfLink || entry.pdfPath) buttonWidths.push(48);
 	if (entry.url !== "") buttonWidths.push(52);
 	if (entry.zoteroLink !== "") buttonWidths.push(64);
 	buttonWidths.push(entry.noteFile != null ? 54 : 64);
@@ -311,24 +311,18 @@ export interface ResolvedLibraryColumnWidths {
 	totalWidth: number;
 }
 
-function distributeExtraPixels(widths: number[], extraPixels: number, targetIndices: number[]): void {
-	if (extraPixels <= 0 || targetIndices.length === 0) return;
-	const totalWeight = targetIndices.reduce((sum, index) => sum + Math.max(1, widths[index]), 0);
-	if (totalWeight <= 0) return;
-
-	let remaining = Math.round(extraPixels);
-	for (const index of targetIndices) {
-		if (remaining <= 0) break;
-		const weight = Math.max(1, widths[index]);
-		const share = Math.min(remaining, Math.floor((extraPixels * weight) / totalWeight));
-		widths[index] += share;
-		remaining -= share;
+// Keep small columns readable by shrinking only the space above their minimum.
+function shrinkColumns(widths: number[], indices: number[], excess: number): number {
+	let capacity = indices.reduce((sum, index) => sum + widths[index] - MIN_LIBRARY_COLUMN_WIDTH, 0);
+	for (const index of indices) {
+		if (capacity <= 0 || excess <= 0) break;
+		const room = widths[index] - MIN_LIBRARY_COLUMN_WIDTH;
+		const reduction = Math.min(room, Math.round(excess * room / capacity));
+		widths[index] -= reduction;
+		excess -= reduction;
+		capacity -= room;
 	}
-
-	for (let offset = targetIndices.length - 1; offset >= 0 && remaining > 0; offset--) {
-		widths[targetIndices[offset]] += 1;
-		remaining -= 1;
-	}
+	return excess;
 }
 
 export function resolveLibraryColumnWidths(
@@ -345,7 +339,7 @@ export function resolveLibraryColumnWidths(
 
 	const widths = columns.map((columnString, index) => {
 		const normalized = normalizeColumn(columnString);
-		const saved = Object.prototype.hasOwnProperty.call(widthsMap, normalized)
+		const saved = index < columns.length - 1 && Object.prototype.hasOwnProperty.call(widthsMap, normalized)
 			? widthsMap[normalized]
 			: undefined;
 		if (typeof saved === "number" && Number.isFinite(saved) && saved > 0) {
@@ -392,12 +386,12 @@ export function resolveLibraryColumnWidths(
 			}
 		}
 
-		// Pass 2: fill any remaining container width so there is never an empty gap on the right.
-		const totalAfterPass1 = widths.reduce((sum, width) => sum + width, 0);
-		const remainingGap = targetTotal - totalAfterPass1;
-		if (remainingGap > 0) {
-			const allIndices = widths.map((_, index) => index);
-			distributeExtraPixels(widths, remainingGap, autoIndices.length > 0 ? autoIndices : allIndices);
+		const gap = targetTotal - widths.reduce((sum, width) => sum + width, 0);
+		if (gap >= 0) {
+			widths[widths.length - 1] += gap;
+		} else {
+			const excess = shrinkColumns(widths, autoIndices, -gap);
+			if (excess > 0) shrinkColumns(widths, widths.map((_, index) => index), excess);
 		}
 	}
 
@@ -411,34 +405,23 @@ export function resizeLibraryColumnWidths(
 	targetWidth: number,
 	containerWidth?: number,
 ): number[] {
-	if (baseWidths.length === 0 || columnIndex < 0 || columnIndex >= baseWidths.length) {
-		return baseWidths.slice();
-	}
-	const nextWidths = baseWidths.map(width => Math.max(MIN_LIBRARY_COLUMN_WIDTH, Math.round(width)));
-	nextWidths[columnIndex] = clampLibraryColumnWidth(targetWidth);
+	const last = baseWidths.length - 1;
+	if (columnIndex < 0 || columnIndex >= last) return baseWidths.slice();
 
+	const widths = baseWidths.map(width => Math.max(MIN_LIBRARY_COLUMN_WIDTH, Math.round(width)));
+	widths[columnIndex] = clampLibraryColumnWidth(targetWidth);
 	if (typeof containerWidth === "number" && Number.isFinite(containerWidth) && containerWidth > 0) {
-		const targetTotal = Math.floor(containerWidth);
-		const sum = nextWidths.reduce((total, width) => total + width, 0);
-		const deficit = targetTotal - sum;
-		if (deficit > 0) {
-			if (columnIndex < nextWidths.length - 1) {
-				const rightIndices: number[] = [];
-				for (let index = columnIndex + 1; index < nextWidths.length; index++) {
-					rightIndices.push(index);
-				}
-				distributeExtraPixels(nextWidths, deficit, rightIndices);
-			} else if (nextWidths.length > 1) {
-				const leftIndices: number[] = [];
-				for (let index = 0; index < columnIndex; index++) {
-					leftIndices.push(index);
-				}
-				distributeExtraPixels(nextWidths, deficit, leftIndices);
-			} else {
-				nextWidths[0] += deficit;
-			}
+		const gap = Math.floor(containerWidth) - widths.reduce((sum, width) => sum + width, 0);
+		widths[last] += gap;
+		// Once the last column reaches its minimum, borrow from the right,
+		// then limit the drag without moving any earlier column boundaries.
+		if (widths[last] < MIN_LIBRARY_COLUMN_WIDTH) {
+			const excess = MIN_LIBRARY_COLUMN_WIDTH - widths[last];
+			widths[last] = MIN_LIBRARY_COLUMN_WIDTH;
+			const right = widths.map((_, index) => index).slice(columnIndex + 1, last);
+			const remaining = shrinkColumns(widths, right, excess);
+			widths[columnIndex] = Math.max(MIN_LIBRARY_COLUMN_WIDTH, widths[columnIndex] - remaining);
 		}
 	}
-
-	return nextWidths;
+	return widths;
 }

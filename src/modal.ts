@@ -27,7 +27,8 @@ export class ReferenceSuggestModal extends FuzzySuggestModal<Reference> {
     onChooseItem(entry: Reference): void { this.plugin.runTask(this.importEntries(entry)); }
     private async importEntries(selected: Reference) {
         const entries = selected.citationKey === "Entire Library" ? this.data.items : this.data.items.filter(entry => entry.citationKey === selected.citationKey);
-        for (const entry of entries) await this.plugin.createNote(entry, this.data);
+        const paths = this.plugin.planNoteWrites(this.data, entries);
+        for (const entry of entries) await this.plugin.createNote(entry, this.data, paths);
         const last = entries[entries.length - 1];
         if (last) await openSelectedNote(this.app, last, this.plugin.settings.exportTitle, this.plugin.settings.exportPath);
     }
