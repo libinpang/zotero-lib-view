@@ -152,8 +152,8 @@ export async function desktopNodeHttpGet(url: string): Promise<LocalApiHttpRespo
 			res => {
 				let body = "";
 				res.setEncoding("utf8");
-				res.on("data", (chunk: string) => {
-					body += chunk;
+				res.on("data", (chunk: string | Uint8Array) => {
+					body += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
 				});
 				res.on("end", () => {
 					const headers: Record<string, string> = {};
@@ -189,6 +189,136 @@ export async function desktopNodeHttpGet(url: string): Promise<LocalApiHttpRespo
 
 		req.end();
 	});
+}
+
+export interface LocalApiBinaryResponse {
+	status: number;
+	data: Uint8Array;
+	headers: Record<string, string>;
+	finalUrl: string;
+}
+
+export interface BinaryHttpGetOptions {
+	maxRedirects?: number;
+	maxBytes?: number;
+	timeoutMs?: number;
+	headers?: Record<string, string>;
+}
+
+const DEFAULT_BINARY_MAX_REDIRECTS = 5;
+const DEFAULT_BINARY_MAX_BYTES = 200 * 1024 * 1024;
+const DEFAULT_BINARY_TIMEOUT_MS = 30000;
+
+export async function desktopNodeHttpGetBinary(
+	url: string,
+	options: BinaryHttpGetOptions = {},
+): Promise<LocalApiBinaryResponse> {
+	const maxRedirects = options.maxRedirects ?? DEFAULT_BINARY_MAX_REDIRECTS;
+	const maxBytes = options.maxBytes ?? DEFAULT_BINARY_MAX_BYTES;
+	const timeoutMs = options.timeoutMs ?? DEFAULT_BINARY_TIMEOUT_MS;
+	const extraHeaders = options.headers ?? {};
+
+	let currentUrl = url;
+	for (let hop = 0; hop <= maxRedirects; hop++) {
+		const parsed = new URL(currentUrl);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			throw new Error(`Unsupported protocol for PDF download: ${parsed.protocol}`);
+		}
+		const isHttps = parsed.protocol === "https:";
+		const transport = await loadNodeHttpTransport(isHttps);
+		const hostnameLower = parsed.hostname.toLowerCase();
+		const isLocalhost = hostnameLower === "localhost" || hostnameLower === "127.0.0.1";
+
+		const result = await new Promise<LocalApiBinaryResponse>((resolve, reject) => {
+			let settled = false;
+			const finishError = (err: Error) => {
+				if (settled) return;
+				settled = true;
+				reject(err);
+			};
+			const req = transport.request(
+				{
+					protocol: parsed.protocol,
+					hostname: parsed.hostname,
+					port: parsed.port || (isHttps ? 443 : 80),
+					path: `${parsed.pathname}${parsed.search}`,
+					method: "GET",
+					...(isLocalhost ? { family: 4 } : {}),
+					headers: {
+						Accept: "application/pdf, application/octet-stream;q=0.9, */*;q=0.8",
+						...(isLocalhost ? { "Zotero-API-Version": "3" } : {}),
+						...extraHeaders,
+					},
+					timeout: timeoutMs,
+				},
+				res => {
+					const status = res.statusCode ?? 0;
+					const headers: Record<string, string> = {};
+					for (const [key, value] of Object.entries(res.headers)) {
+						if (typeof value === "string") {
+							headers[key.toLowerCase()] = value;
+						} else if (Array.isArray(value)) {
+							headers[key.toLowerCase()] = value.join(", ");
+						}
+					}
+					if (status >= 300 && status < 400 && headers.location) {
+						res.resume?.();
+						if (!settled) {
+							settled = true;
+							resolve({ status, data: new Uint8Array(0), headers, finalUrl: currentUrl });
+						}
+						return;
+					}
+					const chunks: Uint8Array[] = [];
+					let totalBytes = 0;
+					res.on("data", (chunk: string | Uint8Array) => {
+						const bytes = typeof chunk === "string"
+							? new TextEncoder().encode(chunk)
+							: new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+						totalBytes += bytes.byteLength;
+						if (totalBytes > maxBytes) {
+							req.destroy(new Error(`PDF download exceeded limit of ${Math.round(maxBytes / (1024 * 1024))} MB`));
+							return;
+						}
+						chunks.push(bytes);
+					});
+					res.on("error", err => finishError(err instanceof Error ? err : new Error(String(err))));
+					res.on("end", () => {
+						if (settled) return;
+						settled = true;
+						const merged = new Uint8Array(totalBytes);
+						let offset = 0;
+						for (const part of chunks) {
+							merged.set(part, offset);
+							offset += part.byteLength;
+						}
+						resolve({ status, data: merged, headers, finalUrl: currentUrl });
+					});
+				},
+			);
+
+			req.on("timeout", () => {
+				req.destroy(new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`));
+			});
+
+			req.on("error", error => {
+				finishError(error instanceof Error ? error : new Error(String(error)));
+			});
+
+			req.end();
+		});
+
+		if (result.status >= 300 && result.status < 400 && result.headers.location) {
+			if (hop === maxRedirects) {
+				throw new Error(`Too many redirects (>${maxRedirects}) while downloading ${url}`);
+			}
+			currentUrl = new URL(result.headers.location, currentUrl).href;
+			continue;
+		}
+		return result;
+	}
+
+	throw new Error(`Failed to download ${url}`);
 }
 
 export async function nodeFetchHttpGet(url: string): Promise<LocalApiHttpResponse> {

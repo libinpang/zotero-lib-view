@@ -17428,6 +17428,22 @@ var manifest_default = {
 };
 
 // src/bib-data.ts
+var ATTACHMENT_KEY_RE = /\/items\/([A-Za-z0-9]+)(?:[?#]|$)/;
+function normalizeAttachmentLinkMode(value) {
+  if (value === 0 || value === "0" || value === "imported_file") return "imported_file";
+  if (value === 1 || value === "1" || value === "imported_url") return "imported_url";
+  if (value === 2 || value === "2" || value === "linked_file") return "linked_file";
+  if (value === 3 || value === "3" || value === "linked_url") return "linked_url";
+  return void 0;
+}
+function extractAttachmentKeyFromAddress(select, uri) {
+  for (const candidate of [select, uri]) {
+    if (typeof candidate !== "string" || !candidate) continue;
+    const match = candidate.match(ATTACHMENT_KEY_RE);
+    if (match && match[1]) return match[1];
+  }
+  return "";
+}
 var CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
 function extractCitationKeyFromExtra(extra) {
   if (!extra) return "";
@@ -17507,18 +17523,32 @@ function createReference(value = {}) {
     select: text(value.select),
     uri: text(value.uri),
     url: text(value.url),
-    attachments: records(value.attachments).map((attachment) => ({
-      dateAdded: text(attachment.dateAdded),
-      dateModified: text(attachment.dateModified),
-      itemType: text(attachment.itemType),
-      path: text(attachment.path),
-      relations: strings(attachment.relations),
-      select: text(attachment.select),
-      tags: strings(attachment.tags),
-      title: text(attachment.title),
-      uri: text(attachment.uri),
-      contentType: text(attachment.contentType)
-    })),
+    attachments: records(value.attachments).map((attachment) => {
+      const select = text(attachment.select);
+      const uri = text(attachment.uri);
+      const key = text(attachment.key) || extractAttachmentKeyFromAddress(select, uri);
+      const linkMode = normalizeAttachmentLinkMode(attachment.linkMode);
+      const rawPath = text(attachment.rawPath);
+      const filename = text(attachment.filename);
+      const url = text(attachment.url);
+      return {
+        ...key ? { key } : {},
+        dateAdded: text(attachment.dateAdded),
+        dateModified: text(attachment.dateModified),
+        itemType: text(attachment.itemType),
+        path: text(attachment.path),
+        ...rawPath ? { rawPath } : {},
+        ...filename ? { filename } : {},
+        ...linkMode ? { linkMode } : {},
+        ...url ? { url } : {},
+        relations: strings(attachment.relations),
+        select,
+        tags: strings(attachment.tags),
+        title: text(attachment.title),
+        uri,
+        contentType: text(attachment.contentType)
+      };
+    }),
     notes: records(value.notes).map((note) => ({
       dateAdded: text(note.dateAdded),
       dateModified: text(note.dateModified),
@@ -17570,7 +17600,7 @@ var fs = __toESM(require("node:fs"));
 var path = __toESM(require("node:path"));
 
 // src/constants.ts
-var templatePlain = "# {{title}}\n\n## Metadata\n- **CiteKey**: {{citekey}}\n - **Type**: {{itemType}}\n - **Title**: {{title}}, \n - **Author**: {{author}};  \n- **Editor**: {{editor}};  \n- **Translator**: {{translator}}\n- **Publisher**: {{publisher}},\n- **Location**: {{place}},\n- **Series**: {{series}}\n- **Series Number**: {{seriesNumber}}\n- **Journal**: {{publicationTitle}}, \n- **Volume**: {{volume}},\n- **Issue**: {{issue}}\n- **Pages**: {{pages}}\n- **Year**: {{year}} \n- **DOI**: {{DOI}}\n- **ISSN**: {{ISSN}}\n- **ISBN**: {{ISBN}}\n\n## Abstract\n{{abstractNote}}\n## Files and Links\n- **Url**: {{url}}\n- **Uri**: {{uri}}\n- **Eprint**: {{eprint}}\n- **File**: {{file}}\n- **Local Library**: [Zotero]({{localLibraryLink}})\n\n## Tags and Collections\n- **Keywords**: {{keywordsAll}}\n- **Collections**: {{collectionsParent}}\n\n\n----\n\n## Comments\n{{UserNotes}}\n\n\n----\n\n## Extracted Annotations\n{{PDFNotes}}";
+var templateAdmonition = "# {{title}}\n\n``` ad-info\ntitle: Metadata\n- **CiteKey**: {{citekey}}\n- **Type**: {{itemType}}\n- **Author**: {{author}}\n- **Editor**: {{editor}}\n- **Translator**: {{translator}}\n- **Publisher**: {{publisher}}\n- **Location**: {{place}}\n- **Series**: {{series}}\n- **Series Number**: {{seriesNumber}}\n- **Journal**: {{publicationTitle}}\n- **Volume**: {{volume}}\n- **Issue**: {{issue}}\n- **Pages**: {{pages}}\n- **Year**: {{year}} \n- **DOI**: {{DOI}}\n- **ISSN**: {{ISSN}}\n- **ISBN**: {{ISBN}}\n```\n```ad-quote\ntitle: Abstract\n{{abstractNote}}\n```\n```ad-abstract\ntitle: Files and Links\n- **Url**: {{url}}\n- **Uri**: {{uri}}\n- **Eprint**: {{eprint}}\n- **File**: {{file}}\n- **Local Library**: [Zotero]({{localLibraryLink}})\n```\n```ad-note\ntitle: Tags and Collections\n- **Keywords**: {{keywordsAll}}\n- **Collections**: {{collectionsParent}}\n```\n\n----\n\n## Comments\n{{UserNotes}}\n\n\n----\n\n## Extracted Annotations\n{{PDFNotes}}";
 var DEFAULT_LIBRARY_VIEW_COLUMNS = ["Obsidian Notes", "Year", "Title", "Publication", "Tags", "Added", "Action|Actions"];
 var DEFAULT_ZOTERO_LOCAL_API_URL = "http://127.0.0.1:23119";
 var DEFAULT_SETTINGS = {
@@ -17578,6 +17608,7 @@ var DEFAULT_SETTINGS = {
   bibPath: "",
   zoteroDataDir: "",
   zoteroLocalApiUrl: DEFAULT_ZOTERO_LOCAL_API_URL,
+  zoteroLinkedAttachmentBaseDir: "",
   autoImportOnBibChange: false,
   libraryTablePath: "Zotero Library Table.md",
   autoExportLibraryTable: false,
@@ -17585,13 +17616,18 @@ var DEFAULT_SETTINGS = {
   libraryViewColumnWidths: {},
   libraryViewSortColumn: "Added",
   libraryViewSortDirection: "desc",
-  templateContent: templatePlain,
+  templateContent: templateAdmonition,
   templatePath: "",
   templateType: "Admonition",
   lastUpdateDate: /* @__PURE__ */ new Date("1995-12-17T03:24:00"),
   updateLibrary: "Only update existing notes",
   exportPath: "",
   exportTitle: "{{citeKey}}",
+  pdfCopyFolder: "",
+  pdfFileNameFormat: "{{citeKey}}",
+  pdfCopyOnNoteCreate: false,
+  pdfConflictPolicy: "ask",
+  pdfDownloadLinkedUrls: true,
   missingfield: "Leave placeholder",
   saveManualEdits: "Save Entire Note",
   saveManualEditsStart: "",
@@ -18136,10 +18172,15 @@ function buildBibDataFromNormalized(options) {
       uri: item.uri,
       select: item.select,
       attachments: itemAttachments.map((att) => ({
+        key: att.key,
         dateAdded: att.dateAdded,
         dateModified: att.dateModified,
         itemType: "attachment",
         path: att.path,
+        ...att.rawPath ? { rawPath: att.rawPath } : {},
+        ...att.filename ? { filename: att.filename } : {},
+        ...att.linkMode ? { linkMode: att.linkMode } : {},
+        ...att.url ? { url: att.url } : {},
         relations: [],
         select: att.select,
         tags: att.tags,
@@ -18277,11 +18318,19 @@ function buildBibDataFromLocalApiPayloads(rawItems, rawCollections, sourceVersio
     const uri = isRecord(rawItem.links) && isRecord(rawItem.links.alternate) && readString(rawItem.links.alternate, "href") || `http://zotero.org/users/local/0/items/${key}`;
     const select = `zotero://select/library/items/${key}`;
     if (itemType === "attachment") {
+      const linkMode = normalizeAttachmentLinkMode(data.linkMode);
+      const rawPath = readString(data, "path");
+      const filename = readString(data, "filename");
+      const attachmentUrl = readString(data, "url");
       attachments.push({
         key,
         parentItemKey: readString(data, "parentItem"),
-        title: readString(data, "title") || readString(data, "filename"),
+        title: readString(data, "title") || filename,
         path: extractEnclosurePathFromApi(rawItem, data),
+        ...rawPath ? { rawPath } : {},
+        ...filename ? { filename } : {},
+        ...linkMode ? { linkMode } : {},
+        ...attachmentUrl ? { url: attachmentUrl } : {},
         contentType: readString(data, "contentType"),
         dateAdded,
         dateModified,
@@ -18464,7 +18513,7 @@ async function desktopNodeHttpGet(url) {
         let body = "";
         res.setEncoding("utf8");
         res.on("data", (chunk) => {
-          body += chunk;
+          body += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
         });
         res.on("end", () => {
           const headers = {};
@@ -18497,6 +18546,7 @@ async function desktopNodeHttpGet(url) {
     req.end();
   });
 }
+var DEFAULT_BINARY_MAX_BYTES = 200 * 1024 * 1024;
 async function nodeFetchHttpGet(url) {
   return desktopNodeHttpGet(url);
 }
@@ -18684,7 +18734,7 @@ async function readOptionalBbtCitationKeys(zoteroDataDir, tempDir) {
   }
   return map;
 }
-function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinPath) {
+function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinPath, linkedAttachmentBaseDir = "") {
   const trimmed = rawPath.trim();
   if (!trimmed) return "";
   if (trimmed.startsWith("storage:")) {
@@ -18692,13 +18742,25 @@ function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinP
     if (!fileName) return "";
     return joinPath(zoteroDataDir, "storage", attachmentKey, fileName);
   }
+  if (trimmed.startsWith("attachments:")) {
+    const relative2 = trimmed.slice("attachments:".length).replace(/^[/\\]+/, "");
+    if (!relative2) return "";
+    if (linkedAttachmentBaseDir) {
+      return joinPath(linkedAttachmentBaseDir, relative2);
+    }
+    return trimmed;
+  }
+  if (trimmed.toLowerCase().startsWith("file://")) {
+    return decodeFileUriToPath(trimmed);
+  }
   return trimmed;
 }
-async function readZoteroSqliteBibData(configuredPath) {
+async function readZoteroSqliteBibData(configuredPath, options) {
   const fs4 = await loadNodeFs();
   const os = await loadNodeOs();
   const path4 = await loadNodePath();
   const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(configuredPath);
+  const resolvedLinkedBaseDir = (options?.linkedAttachmentBaseDir || "").trim() ? await expandHomePath(options?.linkedAttachmentBaseDir || "") : "";
   const { fingerprint, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);
   const tempDir = await fs4.promises.mkdtemp(path4.join(os.tmpdir(), "zotero-lib-view-sqlite-"));
   let runner = null;
@@ -18856,17 +18918,26 @@ async function readZoteroSqliteBibData(configuredPath) {
         const parentItemKey = asStr(row.parentKey);
         if (!key || !parentItemKey) continue;
         const itemFields = fieldsByItemId.get(itemId) || {};
+        const rawPath = asStr(row.path).trim();
+        const linkMode = normalizeAttachmentLinkMode(row.linkMode);
+        const attachmentUrl = (itemFields.url || "").trim();
         const resolvedPath = resolveAttachmentLocalPath(
-          asStr(row.path),
+          rawPath,
           key,
           zoteroDataDir,
-          (...segments) => path4.join(...segments)
+          (...segments) => path4.join(...segments),
+          resolvedLinkedBaseDir
         );
+        const filename = rawPath.startsWith("storage:") ? rawPath.slice("storage:".length) : resolvedPath && !resolvedPath.startsWith("attachments:") ? path4.basename(resolvedPath) : "";
         attachments.push({
           key,
           parentItemKey,
-          title: itemFields.title || (resolvedPath ? path4.basename(resolvedPath) : ""),
+          title: itemFields.title || filename || (resolvedPath ? path4.basename(resolvedPath) : ""),
           path: resolvedPath,
+          ...rawPath ? { rawPath } : {},
+          ...filename ? { filename } : {},
+          ...linkMode ? { linkMode } : {},
+          ...attachmentUrl ? { url: attachmentUrl } : {},
           contentType: asStr(row.contentType),
           dateAdded: normalizeZoteroDateToIso(asStr(row.dateAdded)),
           dateModified: normalizeZoteroDateToIso(asStr(row.dateModified)),

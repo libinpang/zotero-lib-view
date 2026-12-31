@@ -101,6 +101,8 @@ function createFixtureZoteroDir() {
 		INSERT INTO items VALUES (10, 1, '2026-01-10 08:00:00', '2026-01-12 09:00:00', 1, 'ITEMKEY1', 12);
 		-- Attachment for item 1
 		INSERT INTO items VALUES (11, 2, '2026-01-10 08:01:00', '2026-01-10 08:01:00', 1, 'ATTKEY01', 12);
+		INSERT INTO items VALUES (15, 2, '2026-01-10 08:05:00', '2026-01-10 08:05:00', 1, 'ATTKEY02', 12);
+		INSERT INTO items VALUES (16, 2, '2026-01-10 08:06:00', '2026-01-10 08:06:00', 1, 'ATTKEY03', 12);
 		-- Child note for item 1 (already contains ANN00001)
 		INSERT INTO items VALUES (12, 3, '2026-01-10 08:02:00', '2026-01-11 08:02:00', 1, 'NOTEKEY1', 12);
 		-- Two native PDF annotations on ATTKEY01 (one already in note, one new!)
@@ -129,11 +131,16 @@ function createFixtureZoteroDir() {
 			(9, '2025-00-00 2025'),
 			(10, 'Citation Key: goodfellow2025book\nOther: value'),
 			(11, 'BBT Mapped Paper'),
-			(12, '2024');
+			(12, '2024'),
+			(13, 'Linked Relative PDF'),
+			(14, 'arXiv Linked PDF'),
+			(15, 'https://arxiv.org/pdf/2601.00001.pdf');
 
 		INSERT INTO itemData VALUES
 			(10, 1, 1), (10, 2, 2), (10, 3, 3), (10, 4, 4), (10, 5, 5), (10, 7, 6),
 			(11, 1, 7),
+			(15, 1, 13),
+			(16, 1, 14), (16, 8, 15),
 			(20, 1, 8), (20, 2, 9), (20, 6, 10),
 			(30, 1, 11), (30, 2, 12);
 
@@ -152,7 +159,10 @@ function createFixtureZoteroDir() {
 			(2, 'Attention Papers', 1, 1, 'COLSUB01');
 		INSERT INTO collectionItems VALUES (2, 10, 0);
 
-		INSERT INTO itemAttachments VALUES (11, 10, 0, 'application/pdf', 'storage:smith2026.pdf');
+		INSERT INTO itemAttachments VALUES
+			(11, 10, 0, 'application/pdf', 'storage:smith2026.pdf'),
+			(15, 20, 2, 'application/pdf', 'attachments:2025/goodfellow.pdf'),
+			(16, 30, 3, 'application/pdf', NULL);
 		INSERT INTO itemNotes VALUES (12, 10, '<div data-schema-version="8"><p>Manual note referencing ANN00001</p></div>', 'Manual note');
 		INSERT INTO itemAnnotations VALUES
 			(13, 11, 1, '', 'Already exported highlight', '', '#ffd400', '3', '00002|000000|00001', '{"pageIndex":2}'),
@@ -341,6 +351,8 @@ async function testSqliteSource() {
 		assert.deepEqual(Array.from(item1.zoteroTags).sort(), ["important", "transformers"]);
 		assert.equal(item1.attachments.length, 1);
 		assert.equal(item1.attachments[0].path, path.join(fixture.dir, "storage", "ATTKEY01", "smith2026.pdf"));
+		assert.equal(item1.attachments[0].linkMode, "imported_file");
+		assert.equal(item1.attachments[0].key, "ATTKEY01");
 		assert.equal(item1.notes.length, 2, "Should include manual note + synthesized note for un-exported ANN00002");
 		const synthetic = item1.notes.find(n => n.key === "ANNOTATIONS_ITEMKEY1");
 		assert.ok(synthetic);
@@ -355,9 +367,19 @@ async function testSqliteSource() {
 		assert.equal(item2.citationKey, "goodfellow2025book");
 		assert.equal(item2.date, "2025");
 		assert.equal(item2.creators[0].name, "Open Science Consortium");
+		assert.equal(item2.attachments[0].linkMode, "linked_file");
+		assert.equal(item2.attachments[0].rawPath, "attachments:2025/goodfellow.pdf");
+
+		const resolvedLinkedResult = await sqliteSource.readZoteroSqliteBibData(fixture.dir, {
+			linkedAttachmentBaseDir: "/tmp/zotero-linked-base",
+		});
+		const item2Resolved = resolvedLinkedResult.data.items.find(i => i.itemKey === "ITEMKEY2");
+		assert.equal(item2Resolved.attachments[0].path, path.join("/tmp/zotero-linked-base", "2025/goodfellow.pdf"));
 
 		const item3 = result.data.items.find(i => i.itemKey === "ITEMKEY3");
 		assert.equal(item3.citationKey, "bbt2024paper");
+		assert.equal(item3.attachments[0].linkMode, "linked_url");
+		assert.equal(item3.attachments[0].url, "https://arxiv.org/pdf/2601.00001.pdf");
 
 		const loadedBbtMap = await sqliteSource.loadOptionalBbtCitationKeys(fixture.dir);
 		assert.equal(loadedBbtMap.get("ITEMKEY3"), "bbt2024paper");

@@ -12,12 +12,16 @@ export interface NodeFsWatcherLike {
 export interface NodeFsModuleLike {
 	existsSync(targetPath: string): boolean;
 	statSync(targetPath: string): NodeStatsLike;
+	readdirSync?(targetPath: string): string[];
 	watch(
 		filename: string,
 		listener: (eventType: string, filename: string | null) => void,
 	): NodeFsWatcherLike;
 	promises: {
 		readFile(targetPath: string): Promise<ArrayLike<number>>;
+		stat?(targetPath: string): Promise<NodeStatsLike>;
+		realpath?(targetPath: string): Promise<string>;
+		readdir?(targetPath: string): Promise<string[]>;
 		copyFile(src: string, dest: string): Promise<void>;
 		mkdtemp(prefix: string): Promise<string>;
 		rm(targetPath: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
@@ -25,10 +29,22 @@ export interface NodeFsModuleLike {
 }
 
 export interface NodePathModuleLike {
-	basename(targetPath: string): string;
+	basename(targetPath: string, ext?: string): string;
 	dirname(targetPath: string): string;
+	extname?(targetPath: string): string;
+	isAbsolute?(targetPath: string): boolean;
+	relative?(from: string, to: string): string;
 	join(...segments: string[]): string;
 	resolve(...segments: string[]): string;
+}
+
+export interface NodeCryptoHashLike {
+	update(data: Uint8Array): NodeCryptoHashLike;
+	digest(encoding: "hex"): string;
+}
+
+export interface NodeCryptoModuleLike {
+	createHash(algorithm: string): NodeCryptoHashLike;
 }
 
 export interface NodeOsModuleLike {
@@ -49,8 +65,10 @@ export interface NodeHttpIncomingMessageLike {
 	statusCode?: number;
 	headers: Record<string, string | string[] | undefined>;
 	setEncoding(encoding: string): void;
-	on(event: "data", listener: (chunk: string) => void): void;
+	on(event: "data", listener: (chunk: string | Uint8Array) => void): void;
 	on(event: "end", listener: () => void): void;
+	on(event: "error", listener: (error: Error) => void): void;
+	resume?(): void;
 }
 
 export interface NodeHttpClientRequestLike {
@@ -107,6 +125,10 @@ export function loadNodePath(): Promise<NodePathModuleLike> {
 
 export function loadNodeOs(): Promise<NodeOsModuleLike> {
 	return loadNodeBuiltin<NodeOsModuleLike>("os");
+}
+
+export function loadNodeCrypto(): Promise<NodeCryptoModuleLike> {
+	return loadNodeBuiltin<NodeCryptoModuleLike>("crypto");
 }
 
 export function loadNodeChildProcess(): Promise<NodeChildProcessModuleLike> {

@@ -103,6 +103,29 @@ export const templateAdmonition = "# {{title}}\n" +
 	"## Extracted Annotations\n" +
 	"{{PDFNotes}}"
 
+export const templateProperties = "---\n" +
+	"Category: Zotero Library\n" +
+	"Year: {{year}}\n" +
+	"Item Type: {{itemType}}\n" +
+	"Title: \"{{title}}\"\n" +
+	"Authors: [{{author}}]\n" +
+	"Collections:\n" +
+	"{{collectionsYamlWikiList}}\n" +
+	"Zotero URI: {{uri}}\n" +
+	"URL: {{url}}\n" +
+	"Citation Key: {{citeKey}}\n" +
+	"Publication: \"{{publicationTitle}}\"\n" +
+	"DOI: {{DOI}}\n" +
+	"Added Time: {{dateAdded}}\n" +
+	"---\n"
+
+export function getBuiltInTemplateContent(templateType: string): string | null {
+	if (templateType === "Plain") return templatePlain;
+	if (templateType === "Admonition") return templateAdmonition;
+	if (templateType === "Properties") return templateProperties;
+	return null;
+}
+
 
 export const ZOTERO_LIBRARY_VIEW_TYPE = "zotero-lib-view";
 export const ZOTERO_LIBRARY_HEADER_BUTTON_ID = "zotero-library-header-button";
@@ -117,6 +140,7 @@ export const DEFAULT_SETTINGS: ZoteroLibrarySettings = {
 	bibPath: "",
 	zoteroDataDir: "",
 	zoteroLocalApiUrl: DEFAULT_ZOTERO_LOCAL_API_URL,
+	zoteroLinkedAttachmentBaseDir: "",
 	autoImportOnBibChange: false,
 	libraryTablePath: "Zotero Library Table.md",
 	autoExportLibraryTable: false,
@@ -124,13 +148,18 @@ export const DEFAULT_SETTINGS: ZoteroLibrarySettings = {
 	libraryViewColumnWidths: {},
 	libraryViewSortColumn: "Added",
 	libraryViewSortDirection: "desc",
-	templateContent: templatePlain,
+	templateContent: templateAdmonition,
 	templatePath: "",
 	templateType: "Admonition",
 	lastUpdateDate: new Date('1995-12-17T03:24:00'),
 	updateLibrary: "Only update existing notes",
 	exportPath: "",
 	exportTitle: "{{citeKey}}",
+	pdfCopyFolder: "",
+	pdfFileNameFormat: "{{citeKey}}",
+	pdfCopyOnNoteCreate: false,
+	pdfConflictPolicy: "ask",
+	pdfDownloadLinkedUrls: true,
 	missingfield: "Leave placeholder",
 	saveManualEdits: "Save Entire Note",
 	saveManualEditsStart: "",

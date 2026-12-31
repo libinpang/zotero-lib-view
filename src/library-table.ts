@@ -232,7 +232,7 @@ export function estimateTextPixelWidth(text: string): number {
 
 function estimateActionsCellWidth(entry: LibraryEntry): number {
 	const buttonWidths: number[] = [];
-	if (entry.pdfLink || entry.pdfPath) buttonWidths.push(48);
+	if (entry.pdfLink || entry.pdfPath) buttonWidths.push(48, 76);
 	if (entry.url !== "") buttonWidths.push(52);
 	if (entry.zoteroLink !== "") buttonWidths.push(64);
 	buttonWidths.push(entry.noteFile != null ? 54 : 64);

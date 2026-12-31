@@ -1,4 +1,23 @@
-import type { AnnotationElements, BibData, Collection, Creator, Reference } from "./types";
+import type { AnnotationElements, BibData, Collection, Creator, Reference, ZoteroAttachmentLinkMode } from "./types";
+
+const ATTACHMENT_KEY_RE = /\/items\/([A-Za-z0-9]+)(?:[?#]|$)/;
+
+export function normalizeAttachmentLinkMode(value: unknown): ZoteroAttachmentLinkMode | undefined {
+    if (value === 0 || value === "0" || value === "imported_file") return "imported_file";
+    if (value === 1 || value === "1" || value === "imported_url") return "imported_url";
+    if (value === 2 || value === "2" || value === "linked_file") return "linked_file";
+    if (value === 3 || value === "3" || value === "linked_url") return "linked_url";
+    return undefined;
+}
+
+export function extractAttachmentKeyFromAddress(select?: string, uri?: string): string {
+    for (const candidate of [select, uri]) {
+        if (typeof candidate !== "string" || !candidate) continue;
+        const match = candidate.match(ATTACHMENT_KEY_RE);
+        if (match && match[1]) return match[1];
+    }
+    return "";
+}
 
 const CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
 
@@ -66,11 +85,26 @@ export function createReference(value: Record<string, unknown> = {}): Reference 
         volume: typeof value.volume === "number" ? value.volume : text(value.volume), issue: typeof value.issue === "number" ? value.issue : text(value.issue), pages: text(value.pages), creators, file: text(value.file),
         filePath: text(value.filePath), zoteroReaderLink: text(value.zoteroReaderLink), localLibrary: text(value.localLibrary),
         localLibraryLink: text(value.localLibraryLink), select: text(value.select), uri: text(value.uri), url: text(value.url),
-        attachments: records(value.attachments).map(attachment => ({
-            dateAdded: text(attachment.dateAdded), dateModified: text(attachment.dateModified), itemType: text(attachment.itemType),
-            path: text(attachment.path), relations: strings(attachment.relations), select: text(attachment.select), tags: strings(attachment.tags),
-            title: text(attachment.title), uri: text(attachment.uri), contentType: text(attachment.contentType),
-        })),
+        attachments: records(value.attachments).map(attachment => {
+            const select = text(attachment.select);
+            const uri = text(attachment.uri);
+            const key = text(attachment.key) || extractAttachmentKeyFromAddress(select, uri);
+            const linkMode = normalizeAttachmentLinkMode(attachment.linkMode);
+            const rawPath = text(attachment.rawPath);
+            const filename = text(attachment.filename);
+            const url = text(attachment.url);
+            return {
+                ...(key ? { key } : {}),
+                dateAdded: text(attachment.dateAdded), dateModified: text(attachment.dateModified), itemType: text(attachment.itemType),
+                path: text(attachment.path),
+                ...(rawPath ? { rawPath } : {}),
+                ...(filename ? { filename } : {}),
+                ...(linkMode ? { linkMode } : {}),
+                ...(url ? { url } : {}),
+                relations: strings(attachment.relations), select, tags: strings(attachment.tags),
+                title: text(attachment.title), uri, contentType: text(attachment.contentType),
+            };
+        }),
         notes: records(value.notes).map(note => ({
             dateAdded: text(note.dateAdded), dateModified: text(note.dateModified), itemType: text(note.itemType), key: text(note.key),
             note: text(note.note), parentItem: text(note.parentItem), relations: strings(note.relations), tags: strings(note.tags),

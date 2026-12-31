@@ -11,6 +11,7 @@ function bundle(entry, obsidian) {
 }
 class PluginSettingTab {
     constructor(app, plugin) { this.app = app; this.plugin = plugin; this.updates = 0; }
+    getControlValue(key) { return this.plugin.settings[key]; }
     async setControlValue(key, value) {
         this.plugin.settings[key] = value;
         await this.plugin.saveData(this.plugin.settings);
@@ -18,7 +19,7 @@ class PluginSettingTab {
     update() { this.updates++; }
 }
 const {SettingTab} = bundle('src/settings.ts', {PluginSettingTab});
-const {DEFAULT_SETTINGS} = bundle('src/constants.ts', {});
+const {DEFAULT_SETTINGS, templatePlain, templateProperties} = bundle('src/constants.ts', {});
 const settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
 settings.libraryViewColumns = ['First|title', 'Second|notes|note'];
 settings.libraryViewColumnWidths = {'First|title': 340, 'Second|notes|note': 220};
@@ -36,9 +37,40 @@ const plugin = {
 };
 const tab = new SettingTab({}, plugin);
 const definitions = () => tab.getSettingDefinitions();
-const controls = definitions().flatMap(group => group.items || []).filter(item => item.control);
+function walkDefinitions(nodes, visitor) {
+    for (const node of nodes || []) {
+        visitor(node);
+        if (Array.isArray(node.items)) walkDefinitions(node.items, visitor);
+    }
+}
+const allNodes = [];
+walkDefinitions(definitions(), node => allNodes.push(node));
+const controls = allNodes.filter(item => item.control);
+const pages = allNodes.filter(item => item.type === 'page');
 const byKey = Object.fromEntries(controls.map(item => [item.control.key, item]));
-const expectedKeys = ["dataSource", "bibPath", "zoteroDataDir", "zoteroLocalApiUrl", "autoImportOnBibChange", "libraryTablePath", "autoExportLibraryTable", "exportPath", "exportTitle", "templateType", "templateContent", "missingfield", "missingfieldreplacement", "multipleFieldsDivider", "nameFormat", "saveManualEdits", "saveManualEditsStart", "saveManualEditsEnd", "updateLibrary", "highlightCitationsFormat", "highlightCitationsLink", "highlightExportTemplate", "isDoubleSpaced", "isHighlightQuote", "isHighlightBold", "isHighlightItalic", "isHighlightHighlighted", "isHighlightColoured", "isHighlightBullet", "isHighlightBlockquote", "highlightCustomTextBefore", "highlightCustomTextAfter", "isCommentQuote", "isCommentBold", "isCommentItalic", "isCommentHighlighted", "isCommentColoured", "isCommentBullet", "isCommentBlockquote", "commentCustomTextBefore", "commentCustomTextAfter", "isTagHash", "isTagQuote", "isTagBold", "isTagItalic", "isTagHighlighted", "isTagColoured", "isTagBullet", "isTagBlockquote", "tagCustomTextBefore", "tagCustomTextAfter", "keyH1", "keyH2", "keyH3", "keyH4", "keyH5", "keyH6", "keyMergeAbove", "keyCommentPrepend", "commentPrependDefault", "keyTask", "colourYellowText", "colourRedText", "colourGreenText", "colourBlueText", "colourPurpleText", "colourBlackText", "colourWhiteText", "colourGrayText", "colourOrangeText", "colourCyanText", "colourMagentaText", "colourCustomHexValue", "colourCustomHexText", "imagesImport", "zoteroStoragePathManual", "imagesCopy", "imagesPath", "imagesCommentPosition", "debugMode"];
+const topGroups = definitions();
+assert.deepEqual(
+    Array.from(topGroups.map(g => g.heading)),
+    [
+        'Data Source & Sync',
+        'Literature Notes & Templates',
+        'Attachments',
+        'PDF Annotations & Formatting',
+        'Library View & AI Integration',
+        'Advanced',
+    ],
+    'Top-level settings should be cleanly organized into 6 logical categories',
+);
+assert.equal(pages.length, 9, 'Detailed sections should be organized into 9 navigable sub-pages');
+for (const page of pages) {
+    assert.ok(page.name && page.desc, `Page ${page.name} must have name and desc`);
+    assert.ok(Array.isArray(page.items) && page.items.length > 0, `Page ${page.name} must contain items`);
+    if (typeof page.displayValue === 'function') {
+        assert.equal(typeof page.displayValue(), 'string', `Page ${page.name} displayValue must return string`);
+        assert.ok(page.displayValue().length > 0, `Page ${page.name} displayValue must be non-empty`);
+    }
+}
+const expectedKeys = ["dataSource", "bibPath", "zoteroDataDir", "zoteroLocalApiUrl", "autoImportOnBibChange", "libraryTablePath", "autoExportLibraryTable", "exportPath", "exportTitle", "templateType", "templateContent", "missingfield", "missingfieldreplacement", "multipleFieldsDivider", "nameFormat", "saveManualEdits", "saveManualEditsStart", "saveManualEditsEnd", "updateLibrary", "highlightCitationsFormat", "highlightCitationsLink", "highlightExportTemplate", "isDoubleSpaced", "isHighlightQuote", "isHighlightBold", "isHighlightItalic", "isHighlightHighlighted", "isHighlightColoured", "isHighlightBullet", "isHighlightBlockquote", "highlightCustomTextBefore", "highlightCustomTextAfter", "isCommentQuote", "isCommentBold", "isCommentItalic", "isCommentHighlighted", "isCommentColoured", "isCommentBullet", "isCommentBlockquote", "commentCustomTextBefore", "commentCustomTextAfter", "isTagHash", "isTagQuote", "isTagBold", "isTagItalic", "isTagHighlighted", "isTagColoured", "isTagBullet", "isTagBlockquote", "tagCustomTextBefore", "tagCustomTextAfter", "keyH1", "keyH2", "keyH3", "keyH4", "keyH5", "keyH6", "keyMergeAbove", "keyCommentPrepend", "commentPrependDefault", "keyTask", "colourYellowText", "colourRedText", "colourGreenText", "colourBlueText", "colourPurpleText", "colourBlackText", "colourWhiteText", "colourGrayText", "colourOrangeText", "colourCyanText", "colourMagentaText", "colourCustomHexValue", "colourCustomHexText", "pdfCopyFolder", "pdfFileNameFormat", "pdfCopyOnNoteCreate", "pdfConflictPolicy", "pdfDownloadLinkedUrls", "zoteroLinkedAttachmentBaseDir", "imagesImport", "zoteroStoragePathManual", "imagesCopy", "imagesPath", "imagesCommentPosition", "debugMode"];
 assert.deepEqual(Object.keys(byKey).sort(), expectedKeys.sort(), 'All previous controls must survive migration');
 assert.equal(controls.length, expectedKeys.length);
 assert.ok(!Object.hasOwn(SettingTab.prototype, 'display'));
@@ -49,7 +81,7 @@ for (const item of controls) {
     assert.ok(Object.hasOwn(settings, item.control.key), `Missing default for ${item.control.key}`);
     if (item.control.type === 'dropdown') assert.ok(Object.hasOwn(item.control.options, settings[item.control.key]));
 }
-for (const key of ['exportPath', 'imagesPath']) {
+for (const key of ['exportPath', 'imagesPath', 'pdfCopyFolder']) {
     assert.equal(byKey[key].control.type, 'folder');
     assert.equal(byKey[key].control.includeRoot, true);
 }
@@ -70,9 +102,14 @@ assert.equal(byKey.zoteroDataDir.visible(), false);
 assert.equal(byKey.zoteroLocalApiUrl.visible(), true);
 settings.dataSource = 'bib-json';
 settings.templateType = 'Plain';
-assert.equal(byKey.templateContent.visible(), false);
+assert.equal(byKey.templateContent.visible, undefined, 'Template editor stays visible for all template presets');
+assert.equal(tab.getControlValue('templateContent'), templatePlain);
+settings.templateType = 'Properties';
+assert.ok(Object.hasOwn(byKey.templateType.control.options, 'Properties'));
+assert.equal(tab.getControlValue('templateContent'), templateProperties);
 settings.templateType = 'Custom';
-assert.equal(byKey.templateContent.visible(), true);
+settings.templateContent = '# My Custom';
+assert.equal(tab.getControlValue('templateContent'), '# My Custom');
 settings.missingfield = 'Leave placeholder';
 assert.equal(byKey.missingfieldreplacement.visible(), false);
 settings.missingfield = 'Replace with custom text';
@@ -120,7 +157,11 @@ function row() {
     };
     return {setting, components};
 }
-const list = () => definitions().find(group => group.type === 'list');
+const list = () => {
+    let found = null;
+    walkDefinitions(definitions(), node => { if (node.type === 'list') found = node; });
+    return found;
+};
 const settle = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
     await tab.setControlValue('exportPath', 'Notes/论文');
@@ -129,6 +170,14 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     assert.equal(saved.bibPath, 'References/library.json');
     assert.equal(discoveries, 1);
     assert.equal(tab.updates, 0, 'Typing must not recreate the focused path input');
+    await tab.setControlValue('templateType', 'Properties');
+    assert.equal(saved.templateType, 'Properties');
+    assert.equal(saved.templateContent, templateProperties, 'Selecting a preset loads its content into templateContent');
+    assert.equal(tab.updates, 1, 'Selecting a preset refreshes the template editor');
+    await tab.setControlValue('templateContent', templateProperties + 'Custom: true\n');
+    assert.equal(saved.templateType, 'Custom', 'Editing a preset automatically switches to Custom');
+    assert.equal(saved.templateContent, templateProperties + 'Custom: true\n');
+    assert.equal(tab.updates, 1, 'Editing template content must not recreate the focused textarea');
     const first = row(), second = row();
     list().items[0].render(first.setting);
     list().items[1].render(second.setting);

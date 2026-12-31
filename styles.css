@@ -971,10 +971,19 @@ body.zotero-library-col-resizing * {
   box-shadow: inset 0 1px 3px rgb(0 0 0 / 20%);
 }
 
+.zotero-settings-section {
+  margin-bottom: 18px;
+}
+
+.zotero-settings-section .setting-item-heading .setting-item-name {
+  font-weight: var(--font-semibold, 600);
+  letter-spacing: -0.01em;
+}
+
 .zotero-mcp-setting-item {
   flex-wrap: wrap;
   align-items: flex-start;
-  row-gap: 10px;
+  row-gap: 12px;
 }
 
 .zotero-mcp-setting-item > .setting-item-info {
@@ -1009,14 +1018,62 @@ body.zotero-library-col-resizing * {
 
 .zotero-mcp-meta {
   flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   line-height: 1.5;
 }
 
+.zotero-mcp-meta-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .zotero-mcp-meta-label {
   color: var(--text-normal);
-  font-weight: var(--font-medium, 500);
+  font-weight: var(--font-semibold, 600);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.zotero-mcp-tool-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.zotero-mcp-tool-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  line-height: 1.4;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.zotero-mcp-flags {
+  display: block;
+  padding: 6px 10px;
+  border-radius: var(--radius-s, 6px);
+  background: var(--code-background, var(--background-secondary));
+  border: 1px solid var(--background-modifier-border);
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .zotero-library-column-row {
@@ -1080,15 +1137,18 @@ body.zotero-library-col-resizing * {
 
 .zotero-settings-export .setting-item:has(textarea) textarea {
   width: 100%;
-  min-height: 180px;
+  min-height: 196px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m, 8px);
+  background: var(--code-background, var(--background-primary));
   font-family: var(--font-monospace);
   font-size: var(--font-ui-smaller);
-  line-height: 1.5;
+  line-height: 1.55;
   resize: vertical;
 }
 
 .zotero-settings-compact-textareas .setting-item:has(textarea) > .setting-item-control {
-  flex: 0 1 260px;
+  flex: 0 1 280px;
   min-width: 0;
 }
 
@@ -1100,8 +1160,55 @@ body.zotero-library-col-resizing * {
   font-size: var(--font-ui-smaller);
 }
 
+/* Compact 2-column grid for annotation style toggles (Highlights / Comments / Tags) */
+.zotero-settings-toggle-grid .setting-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.zotero-settings-toggle-grid .setting-items > .setting-item {
+  box-sizing: border-box;
+  min-width: 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.zotero-settings-toggle-grid .setting-items > .setting-item:nth-child(1),
+.zotero-settings-toggle-grid .setting-items > .setting-item:nth-child(2) {
+  border-top: 0;
+}
+
+.zotero-settings-toggle-grid .setting-items > .setting-item:not(:has(textarea)):nth-child(even) {
+  border-inline-start: 1px solid var(--background-modifier-border);
+}
+
+.zotero-settings-toggle-grid .setting-items > .setting-item:has(textarea) {
+  grid-column: 1 / -1;
+  border-inline-start: 0;
+}
+
+@media (max-width: 720px) {
+  .zotero-settings-toggle-grid .setting-items {
+    grid-template-columns: 1fr;
+  }
+  .zotero-settings-toggle-grid .setting-items > .setting-item:nth-child(2) {
+    border-top: 1px solid var(--background-modifier-border);
+  }
+  .zotero-settings-toggle-grid .setting-items > .setting-item:not(:has(textarea)):nth-child(even) {
+    border-inline-start: 0;
+  }
+}
+
+/* Consistent monospace widths for transformation trigger and color rule inputs */
+.zotero-settings-compact-inputs .setting-item input[type="text"] {
+  width: clamp(140px, 24vw, 220px);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+}
+
+/* Subtle callout styling for group intro rows */
 .zotero-settings-group-intro .setting-item:not(:has(.setting-item-control > *)) {
-  background: var(--background-secondary);
+  background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-secondary));
+  border-inline-start: 3px solid var(--interactive-accent);
   padding-top: 10px;
   padding-bottom: 10px;
 }
@@ -1118,11 +1225,370 @@ body.zotero-library-col-resizing * {
 .zotero-settings-group-intro .setting-item:not(:has(.setting-item-control > *)) .setting-item-name {
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-semibold, 600);
-  color: var(--text-muted);
+  color: var(--text-normal);
   letter-spacing: 0.01em;
 }
 
 .zotero-settings-group-intro .setting-item:not(:has(.setting-item-control > *)) .setting-item-description {
   margin-top: 2px;
   line-height: 1.45;
+}
+
+/* Color swatch indicators for Zotero highlight color rows */
+.zotero-settings-colors .setting-item:has(input[type="text"]) .setting-item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zotero-settings-colors .setting-item:has(input[type="text"]) .setting-item-name::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, var(--text-normal) 28%, transparent);
+  background: var(--zlv-swatch, transparent);
+}
+
+.zotero-settings-colors .setting-items > .setting-item:nth-child(2) { --zlv-swatch: #ffd400; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(3) { --zlv-swatch: #ff6666; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(4) { --zlv-swatch: #5fb236; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(5) { --zlv-swatch: #2ea8e5; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(6) { --zlv-swatch: #a28ae5; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(7) { --zlv-swatch: #f19837; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(8) { --zlv-swatch: #00d0d0; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(9) { --zlv-swatch: #e56eee; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(10) { --zlv-swatch: #8e8e93; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(11) { --zlv-swatch: #222222; }
+.zotero-settings-colors .setting-items > .setting-item:nth-child(12) { --zlv-swatch: #ffffff; }
+
+/* PDF Sync & Consistency Check Modal */
+.modal.zotero-pdf-sync-modal {
+  width: min(880px, 92vw);
+  max-width: 92vw;
+}
+
+.zotero-pdf-sync-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 78vh;
+}
+
+.zotero-pdf-sync-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.zotero-pdf-sync-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zotero-pdf-sync-title-row h2 {
+  margin: 0;
+  font-size: var(--font-ui-large);
+}
+
+.zotero-pdf-sync-icon {
+  display: inline-flex;
+  color: var(--text-accent);
+}
+
+.zotero-pdf-sync-subtitle {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  overflow-wrap: anywhere;
+}
+
+.zotero-pdf-sync-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+}
+
+.zotero-pdf-sync-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.zotero-pdf-sync-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  cursor: pointer;
+  text-align: left;
+  height: auto;
+}
+
+.zotero-pdf-sync-stat:hover,
+.zotero-pdf-sync-stat.is-active {
+  border-color: var(--interactive-accent);
+  background: var(--background-secondary-alt);
+}
+
+.zotero-pdf-sync-stat-value {
+  font-size: 1.25em;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.zotero-pdf-sync-stat.is-missing .zotero-pdf-sync-stat-value { color: var(--text-accent); }
+.zotero-pdf-sync-stat.is-conflict .zotero-pdf-sync-stat-value { color: var(--text-warning, #d97706); }
+.zotero-pdf-sync-stat.is-consistent .zotero-pdf-sync-stat-value { color: var(--text-success, #16a34a); }
+.zotero-pdf-sync-stat.is-error .zotero-pdf-sync-stat-value { color: var(--text-error); }
+
+.zotero-pdf-sync-stat-label {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.zotero-pdf-sync-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.zotero-pdf-sync-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.zotero-pdf-sync-tab {
+  font-size: var(--font-ui-smaller);
+  padding: 3px 9px;
+  border-radius: 999px;
+  height: auto;
+}
+
+.zotero-pdf-sync-tab.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.zotero-pdf-sync-search {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+
+.zotero-pdf-sync-bulk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.zotero-pdf-sync-bulk button {
+  font-size: var(--font-ui-smaller);
+  padding: 2px 8px;
+  height: auto;
+}
+
+.zotero-pdf-sync-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+  min-height: 160px;
+}
+
+.zotero-pdf-sync-empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.zotero-pdf-sync-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.zotero-pdf-sync-item.is-conflict {
+  border-color: color-mix(in srgb, var(--text-warning, #d97706) 45%, var(--background-modifier-border));
+}
+
+.zotero-pdf-sync-item.is-error {
+  border-color: color-mix(in srgb, var(--text-error) 45%, var(--background-modifier-border));
+}
+
+.zotero-pdf-sync-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.zotero-pdf-sync-item-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.zotero-pdf-sync-citekey {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  color: var(--text-accent);
+}
+
+.zotero-pdf-sync-title {
+  font-weight: 600;
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+}
+
+.zotero-pdf-sync-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.zotero-pdf-sync-source-badge,
+.zotero-pdf-sync-status-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.zotero-pdf-sync-source-badge {
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.zotero-pdf-sync-status-badge.is-missing {
+  background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+  color: var(--text-accent);
+}
+
+.zotero-pdf-sync-status-badge.is-consistent,
+.zotero-pdf-sync-status-badge.is-linked {
+  background: color-mix(in srgb, var(--text-success, #16a34a) 16%, transparent);
+  color: var(--text-success, #16a34a);
+}
+
+.zotero-pdf-sync-status-badge.is-conflict {
+  background: color-mix(in srgb, var(--text-warning, #d97706) 18%, transparent);
+  color: var(--text-warning, #d97706);
+}
+
+.zotero-pdf-sync-status-badge.is-error {
+  background: color-mix(in srgb, var(--text-error) 16%, transparent);
+  color: var(--text-error);
+}
+
+.zotero-pdf-sync-paths {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--font-ui-smaller);
+}
+
+.zotero-pdf-sync-path-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: baseline;
+}
+
+.zotero-pdf-sync-path-label {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.zotero-pdf-sync-path-value {
+  font-family: var(--font-monospace);
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.zotero-pdf-sync-path-meta {
+  color: var(--text-muted);
+}
+
+.zotero-pdf-sync-detail {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.zotero-pdf-sync-hint {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-accent);
+}
+
+.zotero-pdf-sync-error {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-error);
+}
+
+.zotero-pdf-sync-item-action {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.zotero-pdf-sync-readonly-action {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.zotero-pdf-sync-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.zotero-pdf-sync-footer-left,
+.zotero-pdf-sync-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .zotero-pdf-sync-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .zotero-pdf-sync-item {
+    flex-direction: column;
+  }
 }

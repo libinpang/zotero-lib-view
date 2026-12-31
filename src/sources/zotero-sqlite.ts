@@ -1,4 +1,4 @@
-import { isRecord } from "../bib-data";
+import { isRecord, normalizeAttachmentLinkMode } from "../bib-data";
 import {
 	loadNodeChildProcess,
 	loadNodeFs,
@@ -9,6 +9,7 @@ import {
 import type { BibData, Creator } from "../types";
 import {
 	buildBibDataFromNormalized,
+	decodeFileUriToPath,
 	normalizeZoteroDateToIso,
 	zoteroAnnotationTypeFromCode,
 	type NormalizedAnnotationInput,
@@ -281,6 +282,7 @@ function resolveAttachmentLocalPath(
 	attachmentKey: string,
 	zoteroDataDir: string,
 	joinPath: (...segments: string[]) => string,
+	linkedAttachmentBaseDir = "",
 ): string {
 	const trimmed = rawPath.trim();
 	if (!trimmed) return "";
@@ -289,15 +291,32 @@ function resolveAttachmentLocalPath(
 		if (!fileName) return "";
 		return joinPath(zoteroDataDir, "storage", attachmentKey, fileName);
 	}
+	if (trimmed.startsWith("attachments:")) {
+		const relative = trimmed.slice("attachments:".length).replace(/^[/\\]+/, "");
+		if (!relative) return "";
+		if (linkedAttachmentBaseDir) {
+			return joinPath(linkedAttachmentBaseDir, relative);
+		}
+		return trimmed;
+	}
+	if (trimmed.toLowerCase().startsWith("file://")) {
+		return decodeFileUriToPath(trimmed);
+	}
 	return trimmed;
 }
 
-export async function readZoteroSqliteBibData(configuredPath: string): Promise<SqliteLoadResult> {
+export async function readZoteroSqliteBibData(
+	configuredPath: string,
+	options?: { linkedAttachmentBaseDir?: string },
+): Promise<SqliteLoadResult> {
 	const fs = await loadNodeFs();
 	const os = await loadNodeOs();
 	const path = await loadNodePath();
 
 	const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(configuredPath);
+	const resolvedLinkedBaseDir = (options?.linkedAttachmentBaseDir || "").trim()
+		? await expandHomePath(options?.linkedAttachmentBaseDir || "")
+		: "";
 	const { fingerprint, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);
 
 	const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "zotero-lib-view-sqlite-"));
@@ -480,17 +499,28 @@ export async function readZoteroSqliteBibData(configuredPath: string): Promise<S
 				const parentItemKey = asStr(row.parentKey);
 				if (!key || !parentItemKey) continue;
 				const itemFields = fieldsByItemId.get(itemId) || {};
+				const rawPath = asStr(row.path).trim();
+				const linkMode = normalizeAttachmentLinkMode(row.linkMode);
+				const attachmentUrl = (itemFields.url || "").trim();
 				const resolvedPath = resolveAttachmentLocalPath(
-					asStr(row.path),
+					rawPath,
 					key,
 					zoteroDataDir,
 					(...segments) => path.join(...segments),
+					resolvedLinkedBaseDir,
 				);
+				const filename = rawPath.startsWith("storage:")
+					? rawPath.slice("storage:".length)
+					: (resolvedPath && !resolvedPath.startsWith("attachments:") ? path.basename(resolvedPath) : "");
 				attachments.push({
 					key,
 					parentItemKey,
-					title: itemFields.title || (resolvedPath ? path.basename(resolvedPath) : ""),
+					title: itemFields.title || filename || (resolvedPath ? path.basename(resolvedPath) : ""),
 					path: resolvedPath,
+					...(rawPath ? { rawPath } : {}),
+					...(filename ? { filename } : {}),
+					...(linkMode ? { linkMode } : {}),
+					...(attachmentUrl ? { url: attachmentUrl } : {}),
 					contentType: asStr(row.contentType),
 					dateAdded: normalizeZoteroDateToIso(asStr(row.dateAdded)),
 					dateModified: normalizeZoteroDateToIso(asStr(row.dateModified)),

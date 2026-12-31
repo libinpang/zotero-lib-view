@@ -26,6 +26,14 @@ import {
 	sanitizeLibraryColumnWidths,
 } from "./library-table";
 import { loadNodeFs, loadNodePath } from "./node-builtins";
+import {
+	detectZoteroBaseAttachmentPath,
+	executePdfSyncPlan,
+	findExistingVaultPdfForReference,
+	getPdfAttachments,
+	inspectPdfAttachmentsForReferences,
+} from "./pdf-sync";
+import { PdfSyncModal, type PdfSyncModalOptions } from "./pdf-sync-modal";
 import { desktopNodeHttpGet, fetchZoteroLocalApiBibData, normalizeLocalApiBaseUrl, type LocalApiHttpGet } from "./sources/zotero-local-api";
 import { loadOptionalBbtCitationKeys, readZoteroSqliteBibData, resolveSqliteDatabasePaths } from "./sources/zotero-sqlite";
 import ColorClassifier, { Palette, AlgorithmTypes } from "color-classifier"
@@ -36,6 +44,7 @@ import {
 	DEFAULT_ZOTERO_LOCAL_API_URL,
 	templateAdmonition,
 	templatePlain,
+	templateProperties,
 	ZOTERO_LIBRARY_VIEW_TYPE,
 	ZOTERO_LIBRARY_HEADER_BUTTON_ID,
 	BUILT_IN_LIBRARY_COLUMNS,
@@ -265,6 +274,24 @@ export class ZoteroLibraryView extends ItemView {
 		refreshButton.setAttr("aria-label", "Reload library from the configured Zotero data source");
 		refreshButton.addEventListener("click", () => {
 			this.plugin.runTask(this.renderLibrary());
+		});
+
+		let currentFilteredEntries: LibraryEntry[] = entries.slice();
+
+		const syncPdfsButton = controls.createEl("button", {
+			text: "Sync PDFs",
+			attr: { type: "button" },
+		});
+		setIcon(syncPdfsButton.createSpan({ attr: { "aria-hidden": "true" } }), "file-down");
+		syncPdfsButton.setAttr("aria-label", "Check consistency and copy Zotero PDF attachments to Vault");
+		syncPdfsButton.addEventListener("click", () => {
+			const isFiltered = currentFilteredEntries.length !== entries.length;
+			this.plugin.openPdfSyncModal({
+				references: currentFilteredEntries.map(entry => entry.rawEntry),
+				scopeLabel: isFiltered
+					? `${currentFilteredEntries.length} filtered references`
+					: `${entries.length} library references`,
+			});
 		});
 
 		const exportTableButton = controls.createEl("button", {
@@ -1000,6 +1027,7 @@ export class ZoteroLibraryView extends ItemView {
 			const filteredEntries = ignoreFilters
 				? entries.slice()
 				: filterLibraryEntries(entries, query, this.filterState);
+			currentFilteredEntries = filteredEntries;
 
 			const count = filteredEntries.length;
 			const isFiltered = normalizedQuery !== "" || activeFilterCount > 0;
@@ -1083,6 +1111,21 @@ export class ZoteroLibraryView extends ItemView {
 							const pdfButton = actionsWrap.createEl("button", { text: "PDF" });
 							pdfButton.addEventListener("click", () => {
 								openEntryPdf(entry);
+							});
+
+							const copyPdfButton = actionsWrap.createEl("button", {
+								text: "Copy PDF",
+								attr: {
+									type: "button",
+									title: "Check if PDF is in Vault & consistent, then copy from Zotero",
+									"aria-label": `Check and copy PDF for ${entry.citeKey}`,
+								},
+							});
+							copyPdfButton.addEventListener("click", () => {
+								this.plugin.openPdfSyncModal({
+									references: [entry.rawEntry],
+									scopeLabel: entry.citeKey || entry.title,
+								});
 							});
 						}
 
@@ -1242,6 +1285,22 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			},
 		});
 
+		this.addCommand({
+			id: "sync-library-pdfs",
+			name: "Check & Copy PDF Attachments to Vault",
+			callback: () => {
+				this.openPdfSyncModal();
+			},
+		});
+
+		this.addCommand({
+			id: "copy-current-note-pdf",
+			name: "Check & Copy PDF for Current Literature Note",
+			callback: () => {
+				this.runTask(this.checkAndCopyCurrentNotePdf());
+			},
+		});
+
 		this.addRibbonIcon("library", "Open Library", () => {
 			this.runTask(this.activateLibraryViewInTab());
 		});
@@ -1321,6 +1380,14 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				this.settings.dataSource !== "zotero-local-api"
 			) {
 				this.settings.dataSource = "bib-json";
+			}
+			if (
+				this.settings.pdfConflictPolicy !== "ask" &&
+				this.settings.pdfConflictPolicy !== "skip" &&
+				this.settings.pdfConflictPolicy !== "overwrite" &&
+				this.settings.pdfConflictPolicy !== "keep-both"
+			) {
+				this.settings.pdfConflictPolicy = "ask";
 			}
 			if (isRecord(saved.fieldPropertyMapping)) {
 				this.settings.fieldPropertyMapping = Object.fromEntries(Object.entries(saved.fieldPropertyMapping).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
@@ -1435,6 +1502,11 @@ export default class ZoteroLibraryPlugin extends Plugin {
 	}
 
 	async openLibraryPdf(entry: LibraryEntry) {
+		const plannedVaultPdf = findExistingVaultPdfForReference(this.app, entry.rawEntry, this.settings);
+		if (plannedVaultPdf) {
+			await this.openFileReusingLeaf(plannedVaultPdf);
+			return;
+		}
 		const path = (entry.pdfPath || "").replace(/\\/g, "/");
 		const absolute = /^(?:\/|[a-z]:\/|file:\/\/)/i.test(path);
 		const exact = !absolute && path && this.app.vault.getAbstractFileByPath(normalizePath(path));
@@ -1449,8 +1521,65 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			await this.openFileReusingLeaf(file);
 		} else if (entry.pdfLink) {
 			window.open(entry.pdfLink, "_blank");
+		} else if (/^https?:\/\//i.test(path)) {
+			window.open(path, "_blank");
 		} else {
 			new Notice("PDF not found. Check the attachment path or Zotero link.");
+		}
+	}
+
+	openPdfSyncModal(options?: PdfSyncModalOptions) {
+		new PdfSyncModal(this.app, this, options).open();
+	}
+
+	async checkAndCopyCurrentNotePdf() {
+		const currentFile = this.app.workspace.getActiveFile();
+		if (!currentFile) {
+			new Notice("Open a literature note first");
+			return;
+		}
+		const data = await this.loadBibData();
+		if (!data) return;
+		const citeKey = parseCiteKeyFromNoteName(currentFile.name, this.settings.exportTitle + ".md");
+		const exactEntry = this.buildLibraryEntries(data).find(entry => entry.notePathShort === currentFile.path);
+		const entry = exactEntry?.rawEntry || data.items.find(item => item.citationKey === citeKey);
+		if (!entry) {
+			new Notice("Cannot find this note in the library");
+			return;
+		}
+		this.openPdfSyncModal({
+			references: [entry],
+			scopeLabel: entry.citationKey || entry.title || currentFile.basename,
+		});
+	}
+
+	async syncReferencePdfsOnNoteCreate(selectedEntry: Reference) {
+		const pdfs = getPdfAttachments(selectedEntry);
+		if (pdfs.length === 0) return;
+		const { results, vaultIndex } = await inspectPdfAttachmentsForReferences(
+			this.app,
+			[selectedEntry],
+			this.settings,
+			{ preferImmediateUrlCheck: true },
+		);
+		const conflicts = results.filter(item =>
+			(item.status === "different" || item.status === "different-elsewhere") && item.selectedAction === "skip",
+		);
+		const summary = await executePdfSyncPlan(this.app, results, vaultIndex);
+		if (summary.copied > 0 || summary.overwritten > 0 || summary.keptBoth > 0) {
+			const parts: string[] = [];
+			if (summary.copied > 0) parts.push(`copied ${summary.copied}`);
+			if (summary.overwritten > 0) parts.push(`overwrote ${summary.overwritten}`);
+			if (summary.keptBoth > 0) parts.push(`saved ${summary.keptBoth} copy`);
+			new Notice(`PDF sync (${selectedEntry.citationKey}): ${parts.join(", ")}.`);
+		}
+		if (conflicts.length > 0) {
+			new Notice(
+				`PDF conflict for ${selectedEntry.citationKey}: existing Vault PDF differs from Zotero. Run "Check & Copy PDF for Current Literature Note" to inspect.`,
+			);
+		}
+		if (summary.failed > 0) {
+			new Notice(`Failed to copy PDF for ${selectedEntry.citationKey}: ${summary.errors[0]?.message || "unknown error"}`);
 		}
 	}
 
@@ -1825,7 +1954,12 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				return undefined;
 			}
 			try {
-				const result = await readZoteroSqliteBibData(this.settings.zoteroDataDir);
+				const linkedBaseDir = (this.settings.zoteroLinkedAttachmentBaseDir || "").trim()
+					|| await detectZoteroBaseAttachmentPath(Platform.isDesktop);
+				const result = await readZoteroSqliteBibData(
+					this.settings.zoteroDataDir,
+					linkedBaseDir ? { linkedAttachmentBaseDir: linkedBaseDir } : undefined,
+				);
 				this.bbtCitationKeys = result.bbtCitationKeys;
 				this.discoveredLibraryFields = discoverLibraryFieldNames(result.data);
 				this.discoveredSubFields = discoverLibrarySubFields(result.data);
@@ -1978,7 +2112,9 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				customFieldValues[field] = formatLibraryFieldValue(selectedEntry[field], divider, mappingProperty);
 			});
 
-			const pdfAttachment = selectedEntry.attachments.find(a => a.contentType === "application/pdf" || a.path.toLowerCase().endsWith(".pdf"));
+			const pdfAttachment = getPdfAttachments(selectedEntry)[0];
+			const pdfPath = pdfAttachment?.path || pdfAttachment?.url || "";
+			const pdfName = (pdfAttachment?.filename || pdfAttachment?.path || "").replace(/^(?:storage|attachments):/i, "").split(/[\\/]/).pop() || "";
 			entries.push({
 				citeKey: selectedEntry.citationKey,
 				year,
@@ -1996,8 +2132,8 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				url: selectedEntry.url || "",
 				zoteroLink: selectedEntry.select || selectedEntry.uri || "",
 				pdfLink: (pdfAttachment?.select || "").replace("select", "open-pdf"),
-				pdfPath: pdfAttachment?.path || "",
-				pdfName: (pdfAttachment?.path || "").split(/[\\/]/).pop() || "",
+				pdfPath,
+				pdfName,
 				rawEntry: selectedEntry,
 				rawData: data,
 				notePathShort,
@@ -4203,6 +4339,8 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			template = templatePlain;
 		} else if (this.settings.templateType === "Admonition") {
 			template = templateAdmonition;
+		} else if (this.settings.templateType === "Properties") {
+			template = templateProperties;
 		} else if (this.settings.templateType === "Custom") {
 			template = this.settings.templateContent;
 		}
@@ -4533,6 +4671,9 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			bugout.downloadLog();
 		}
 		await this.writeNote(noteTitleFull, litnote, existing);
+		if (this.settings.pdfCopyOnNoteCreate === true) {
+			await this.syncReferencePdfsOnNoteCreate(selectedEntry);
+		}
 		new Notice(`Imported ${selectedEntry.citationKey}!`);
 	}
 

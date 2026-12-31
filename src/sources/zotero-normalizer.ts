@@ -3,9 +3,10 @@ import {
 	extractCitationKeyFromExtra,
 	getCitationKeyCandidates,
 	isRecord,
+	normalizeAttachmentLinkMode,
 	resolveCitationKey,
 } from "../bib-data";
-import type { BibData, Collection, Creator, Reference } from "../types";
+import type { BibData, Collection, Creator, Reference, ZoteroAttachmentLinkMode } from "../types";
 
 export { extractCitationKeyFromExtra, getCitationKeyCandidates, resolveCitationKey };
 
@@ -30,6 +31,10 @@ export interface NormalizedAttachmentInput {
 	parentItemKey: string;
 	title: string;
 	path: string;
+	rawPath?: string;
+	filename?: string;
+	linkMode?: ZoteroAttachmentLinkMode;
+	url?: string;
 	contentType: string;
 	dateAdded: string;
 	dateModified: string;
@@ -338,10 +343,15 @@ export function buildBibDataFromNormalized(options: {
 			uri: item.uri,
 			select: item.select,
 			attachments: itemAttachments.map(att => ({
+				key: att.key,
 				dateAdded: att.dateAdded,
 				dateModified: att.dateModified,
 				itemType: "attachment",
 				path: att.path,
+				...(att.rawPath ? { rawPath: att.rawPath } : {}),
+				...(att.filename ? { filename: att.filename } : {}),
+				...(att.linkMode ? { linkMode: att.linkMode } : {}),
+				...(att.url ? { url: att.url } : {}),
 				relations: [] as string[],
 				select: att.select,
 				tags: att.tags,
@@ -500,11 +510,19 @@ export function buildBibDataFromLocalApiPayloads(
 		const select = `zotero://select/library/items/${key}`;
 
 		if (itemType === "attachment") {
+			const linkMode = normalizeAttachmentLinkMode(data.linkMode);
+			const rawPath = readString(data, "path");
+			const filename = readString(data, "filename");
+			const attachmentUrl = readString(data, "url");
 			attachments.push({
 				key,
 				parentItemKey: readString(data, "parentItem"),
-				title: readString(data, "title") || readString(data, "filename"),
+				title: readString(data, "title") || filename,
 				path: extractEnclosurePathFromApi(rawItem, data),
+				...(rawPath ? { rawPath } : {}),
+				...(filename ? { filename } : {}),
+				...(linkMode ? { linkMode } : {}),
+				...(attachmentUrl ? { url: attachmentUrl } : {}),
 				contentType: readString(data, "contentType"),
 				dateAdded,
 				dateModified,

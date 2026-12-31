@@ -569,6 +569,22 @@ var DebugLog = class {
 };
 
 // src/bib-data.ts
+var ATTACHMENT_KEY_RE = /\/items\/([A-Za-z0-9]+)(?:[?#]|$)/;
+function normalizeAttachmentLinkMode(value) {
+  if (value === 0 || value === "0" || value === "imported_file") return "imported_file";
+  if (value === 1 || value === "1" || value === "imported_url") return "imported_url";
+  if (value === 2 || value === "2" || value === "linked_file") return "linked_file";
+  if (value === 3 || value === "3" || value === "linked_url") return "linked_url";
+  return void 0;
+}
+function extractAttachmentKeyFromAddress(select, uri) {
+  for (const candidate of [select, uri]) {
+    if (typeof candidate !== "string" || !candidate) continue;
+    const match = candidate.match(ATTACHMENT_KEY_RE);
+    if (match && match[1]) return match[1];
+  }
+  return "";
+}
 var CITATION_KEY_EXTRA_RE = /^Citation Key:\s*(.+)$/im;
 function extractCitationKeyFromExtra(extra) {
   if (!extra) return "";
@@ -649,18 +665,32 @@ function createReference(value = {}) {
     select: text(value.select),
     uri: text(value.uri),
     url: text(value.url),
-    attachments: records(value.attachments).map((attachment) => ({
-      dateAdded: text(attachment.dateAdded),
-      dateModified: text(attachment.dateModified),
-      itemType: text(attachment.itemType),
-      path: text(attachment.path),
-      relations: strings(attachment.relations),
-      select: text(attachment.select),
-      tags: strings(attachment.tags),
-      title: text(attachment.title),
-      uri: text(attachment.uri),
-      contentType: text(attachment.contentType)
-    })),
+    attachments: records(value.attachments).map((attachment) => {
+      const select = text(attachment.select);
+      const uri = text(attachment.uri);
+      const key = text(attachment.key) || extractAttachmentKeyFromAddress(select, uri);
+      const linkMode = normalizeAttachmentLinkMode(attachment.linkMode);
+      const rawPath = text(attachment.rawPath);
+      const filename = text(attachment.filename);
+      const url = text(attachment.url);
+      return {
+        ...key ? { key } : {},
+        dateAdded: text(attachment.dateAdded),
+        dateModified: text(attachment.dateModified),
+        itemType: text(attachment.itemType),
+        path: text(attachment.path),
+        ...rawPath ? { rawPath } : {},
+        ...filename ? { filename } : {},
+        ...linkMode ? { linkMode } : {},
+        ...url ? { url } : {},
+        relations: strings(attachment.relations),
+        select,
+        tags: strings(attachment.tags),
+        title: text(attachment.title),
+        uri,
+        contentType: text(attachment.contentType)
+      };
+    }),
     notes: records(value.notes).map((note) => ({
       dateAdded: text(note.dateAdded),
       dateModified: text(note.dateModified),
@@ -759,6 +789,9 @@ function loadNodePath() {
 function loadNodeOs() {
   return loadNodeBuiltin("os");
 }
+function loadNodeCrypto() {
+  return loadNodeBuiltin("crypto");
+}
 function loadNodeChildProcess() {
   return loadNodeBuiltin("child_process");
 }
@@ -778,6 +811,13 @@ var import_obsidian = require("obsidian");
 // src/constants.ts
 var templatePlain = "# {{title}}\n\n## Metadata\n- **CiteKey**: {{citekey}}\n - **Type**: {{itemType}}\n - **Title**: {{title}}, \n - **Author**: {{author}};  \n- **Editor**: {{editor}};  \n- **Translator**: {{translator}}\n- **Publisher**: {{publisher}},\n- **Location**: {{place}},\n- **Series**: {{series}}\n- **Series Number**: {{seriesNumber}}\n- **Journal**: {{publicationTitle}}, \n- **Volume**: {{volume}},\n- **Issue**: {{issue}}\n- **Pages**: {{pages}}\n- **Year**: {{year}} \n- **DOI**: {{DOI}}\n- **ISSN**: {{ISSN}}\n- **ISBN**: {{ISBN}}\n\n## Abstract\n{{abstractNote}}\n## Files and Links\n- **Url**: {{url}}\n- **Uri**: {{uri}}\n- **Eprint**: {{eprint}}\n- **File**: {{file}}\n- **Local Library**: [Zotero]({{localLibraryLink}})\n\n## Tags and Collections\n- **Keywords**: {{keywordsAll}}\n- **Collections**: {{collectionsParent}}\n\n\n----\n\n## Comments\n{{UserNotes}}\n\n\n----\n\n## Extracted Annotations\n{{PDFNotes}}";
 var templateAdmonition = "# {{title}}\n\n``` ad-info\ntitle: Metadata\n- **CiteKey**: {{citekey}}\n- **Type**: {{itemType}}\n- **Author**: {{author}}\n- **Editor**: {{editor}}\n- **Translator**: {{translator}}\n- **Publisher**: {{publisher}}\n- **Location**: {{place}}\n- **Series**: {{series}}\n- **Series Number**: {{seriesNumber}}\n- **Journal**: {{publicationTitle}}\n- **Volume**: {{volume}}\n- **Issue**: {{issue}}\n- **Pages**: {{pages}}\n- **Year**: {{year}} \n- **DOI**: {{DOI}}\n- **ISSN**: {{ISSN}}\n- **ISBN**: {{ISBN}}\n```\n```ad-quote\ntitle: Abstract\n{{abstractNote}}\n```\n```ad-abstract\ntitle: Files and Links\n- **Url**: {{url}}\n- **Uri**: {{uri}}\n- **Eprint**: {{eprint}}\n- **File**: {{file}}\n- **Local Library**: [Zotero]({{localLibraryLink}})\n```\n```ad-note\ntitle: Tags and Collections\n- **Keywords**: {{keywordsAll}}\n- **Collections**: {{collectionsParent}}\n```\n\n----\n\n## Comments\n{{UserNotes}}\n\n\n----\n\n## Extracted Annotations\n{{PDFNotes}}";
+var templateProperties = '---\nCategory: Zotero Library\nYear: {{year}}\nItem Type: {{itemType}}\nTitle: "{{title}}"\nAuthors: [{{author}}]\nCollections:\n{{collectionsYamlWikiList}}\nZotero URI: {{uri}}\nURL: {{url}}\nCitation Key: {{citeKey}}\nPublication: "{{publicationTitle}}"\nDOI: {{DOI}}\nAdded Time: {{dateAdded}}\n---\n';
+function getBuiltInTemplateContent(templateType) {
+  if (templateType === "Plain") return templatePlain;
+  if (templateType === "Admonition") return templateAdmonition;
+  if (templateType === "Properties") return templateProperties;
+  return null;
+}
 var ZOTERO_LIBRARY_VIEW_TYPE = "zotero-lib-view";
 var ZOTERO_LIBRARY_HEADER_BUTTON_ID = "zotero-library-header-button";
 var BUILT_IN_LIBRARY_COLUMNS = ["Obsidian Notes", "Year", "Type", "Title", "Authors", "Publication", "Tags", "Collections", "Parent Collections", "Added", "Actions"];
@@ -789,6 +829,7 @@ var DEFAULT_SETTINGS = {
   bibPath: "",
   zoteroDataDir: "",
   zoteroLocalApiUrl: DEFAULT_ZOTERO_LOCAL_API_URL,
+  zoteroLinkedAttachmentBaseDir: "",
   autoImportOnBibChange: false,
   libraryTablePath: "Zotero Library Table.md",
   autoExportLibraryTable: false,
@@ -796,13 +837,18 @@ var DEFAULT_SETTINGS = {
   libraryViewColumnWidths: {},
   libraryViewSortColumn: "Added",
   libraryViewSortDirection: "desc",
-  templateContent: templatePlain,
+  templateContent: templateAdmonition,
   templatePath: "",
   templateType: "Admonition",
   lastUpdateDate: /* @__PURE__ */ new Date("1995-12-17T03:24:00"),
   updateLibrary: "Only update existing notes",
   exportPath: "",
   exportTitle: "{{citeKey}}",
+  pdfCopyFolder: "",
+  pdfFileNameFormat: "{{citeKey}}",
+  pdfCopyOnNoteCreate: false,
+  pdfConflictPolicy: "ask",
+  pdfDownloadLinkedUrls: true,
   missingfield: "Leave placeholder",
   saveManualEdits: "Save Entire Note",
   saveManualEditsStart: "",
@@ -1880,7 +1926,7 @@ function estimateTextPixelWidth(text2) {
 }
 function estimateActionsCellWidth(entry) {
   const buttonWidths = [];
-  if (entry.pdfLink || entry.pdfPath) buttonWidths.push(48);
+  if (entry.pdfLink || entry.pdfPath) buttonWidths.push(48, 76);
   if (entry.url !== "") buttonWidths.push(52);
   if (entry.zoteroLink !== "") buttonWidths.push(64);
   buttonWidths.push(entry.noteFile != null ? 54 : 64);
@@ -2021,6 +2067,9 @@ function resizeLibraryColumnWidths(baseWidths, columnIndex, targetWidth, contain
   }
   return widths;
 }
+
+// src/pdf-sync.ts
+var import_obsidian3 = require("obsidian");
 
 // src/sources/zotero-normalizer.ts
 var NON_TOP_LEVEL_TYPES = /* @__PURE__ */ new Set(["attachment", "note", "annotation"]);
@@ -2246,10 +2295,15 @@ function buildBibDataFromNormalized(options) {
       uri: item.uri,
       select: item.select,
       attachments: itemAttachments.map((att) => ({
+        key: att.key,
         dateAdded: att.dateAdded,
         dateModified: att.dateModified,
         itemType: "attachment",
         path: att.path,
+        ...att.rawPath ? { rawPath: att.rawPath } : {},
+        ...att.filename ? { filename: att.filename } : {},
+        ...att.linkMode ? { linkMode: att.linkMode } : {},
+        ...att.url ? { url: att.url } : {},
         relations: [],
         select: att.select,
         tags: att.tags,
@@ -2387,11 +2441,19 @@ function buildBibDataFromLocalApiPayloads(rawItems, rawCollections, sourceVersio
     const uri = isRecord(rawItem.links) && isRecord(rawItem.links.alternate) && readString(rawItem.links.alternate, "href") || `http://zotero.org/users/local/0/items/${key}`;
     const select = `zotero://select/library/items/${key}`;
     if (itemType === "attachment") {
+      const linkMode = normalizeAttachmentLinkMode(data.linkMode);
+      const rawPath = readString(data, "path");
+      const filename = readString(data, "filename");
+      const attachmentUrl = readString(data, "url");
       attachments.push({
         key,
         parentItemKey: readString(data, "parentItem"),
-        title: readString(data, "title") || readString(data, "filename"),
+        title: readString(data, "title") || filename,
         path: extractEnclosurePathFromApi(rawItem, data),
+        ...rawPath ? { rawPath } : {},
+        ...filename ? { filename } : {},
+        ...linkMode ? { linkMode } : {},
+        ...attachmentUrl ? { url: attachmentUrl } : {},
         contentType: readString(data, "contentType"),
         dateAdded,
         dateModified,
@@ -2562,7 +2624,7 @@ async function desktopNodeHttpGet(url) {
         let body = "";
         res.setEncoding("utf8");
         res.on("data", (chunk) => {
-          body += chunk;
+          body += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
         });
         res.on("end", () => {
           var _a;
@@ -2595,6 +2657,110 @@ async function desktopNodeHttpGet(url) {
     });
     req.end();
   });
+}
+var DEFAULT_BINARY_MAX_REDIRECTS = 5;
+var DEFAULT_BINARY_MAX_BYTES = 200 * 1024 * 1024;
+var DEFAULT_BINARY_TIMEOUT_MS = 3e4;
+async function desktopNodeHttpGetBinary(url, options = {}) {
+  var _a, _b, _c, _d;
+  const maxRedirects = (_a = options.maxRedirects) != null ? _a : DEFAULT_BINARY_MAX_REDIRECTS;
+  const maxBytes = (_b = options.maxBytes) != null ? _b : DEFAULT_BINARY_MAX_BYTES;
+  const timeoutMs = (_c = options.timeoutMs) != null ? _c : DEFAULT_BINARY_TIMEOUT_MS;
+  const extraHeaders = (_d = options.headers) != null ? _d : {};
+  let currentUrl = url;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const parsed = new URL(currentUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error(`Unsupported protocol for PDF download: ${parsed.protocol}`);
+    }
+    const isHttps = parsed.protocol === "https:";
+    const transport = await loadNodeHttpTransport(isHttps);
+    const hostnameLower = parsed.hostname.toLowerCase();
+    const isLocalhost = hostnameLower === "localhost" || hostnameLower === "127.0.0.1";
+    const result = await new Promise((resolve, reject) => {
+      let settled = false;
+      const finishError = (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+      const req = transport.request(
+        {
+          protocol: parsed.protocol,
+          hostname: parsed.hostname,
+          port: parsed.port || (isHttps ? 443 : 80),
+          path: `${parsed.pathname}${parsed.search}`,
+          method: "GET",
+          ...isLocalhost ? { family: 4 } : {},
+          headers: {
+            Accept: "application/pdf, application/octet-stream;q=0.9, */*;q=0.8",
+            ...isLocalhost ? { "Zotero-API-Version": "3" } : {},
+            ...extraHeaders
+          },
+          timeout: timeoutMs
+        },
+        (res) => {
+          var _a2, _b2;
+          const status = (_a2 = res.statusCode) != null ? _a2 : 0;
+          const headers = {};
+          for (const [key, value] of Object.entries(res.headers)) {
+            if (typeof value === "string") {
+              headers[key.toLowerCase()] = value;
+            } else if (Array.isArray(value)) {
+              headers[key.toLowerCase()] = value.join(", ");
+            }
+          }
+          if (status >= 300 && status < 400 && headers.location) {
+            (_b2 = res.resume) == null ? void 0 : _b2.call(res);
+            if (!settled) {
+              settled = true;
+              resolve({ status, data: new Uint8Array(0), headers, finalUrl: currentUrl });
+            }
+            return;
+          }
+          const chunks = [];
+          let totalBytes = 0;
+          res.on("data", (chunk) => {
+            const bytes = typeof chunk === "string" ? new TextEncoder().encode(chunk) : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+            totalBytes += bytes.byteLength;
+            if (totalBytes > maxBytes) {
+              req.destroy(new Error(`PDF download exceeded limit of ${Math.round(maxBytes / (1024 * 1024))} MB`));
+              return;
+            }
+            chunks.push(bytes);
+          });
+          res.on("error", (err) => finishError(err instanceof Error ? err : new Error(String(err))));
+          res.on("end", () => {
+            if (settled) return;
+            settled = true;
+            const merged = new Uint8Array(totalBytes);
+            let offset = 0;
+            for (const part of chunks) {
+              merged.set(part, offset);
+              offset += part.byteLength;
+            }
+            resolve({ status, data: merged, headers, finalUrl: currentUrl });
+          });
+        }
+      );
+      req.on("timeout", () => {
+        req.destroy(new Error(`Request timed out after ${Math.round(timeoutMs / 1e3)}s`));
+      });
+      req.on("error", (error) => {
+        finishError(error instanceof Error ? error : new Error(String(error)));
+      });
+      req.end();
+    });
+    if (result.status >= 300 && result.status < 400 && result.headers.location) {
+      if (hop === maxRedirects) {
+        throw new Error(`Too many redirects (>${maxRedirects}) while downloading ${url}`);
+      }
+      currentUrl = new URL(result.headers.location, currentUrl).href;
+      continue;
+    }
+    return result;
+  }
+  throw new Error(`Failed to download ${url}`);
 }
 
 // src/sources/zotero-sqlite.ts
@@ -2801,7 +2967,7 @@ async function loadOptionalBbtCitationKeys(configuredPath) {
     return /* @__PURE__ */ new Map();
   }
 }
-function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinPath) {
+function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinPath, linkedAttachmentBaseDir = "") {
   const trimmed = rawPath.trim();
   if (!trimmed) return "";
   if (trimmed.startsWith("storage:")) {
@@ -2809,13 +2975,25 @@ function resolveAttachmentLocalPath(rawPath, attachmentKey, zoteroDataDir, joinP
     if (!fileName) return "";
     return joinPath(zoteroDataDir, "storage", attachmentKey, fileName);
   }
+  if (trimmed.startsWith("attachments:")) {
+    const relative = trimmed.slice("attachments:".length).replace(/^[/\\]+/, "");
+    if (!relative) return "";
+    if (linkedAttachmentBaseDir) {
+      return joinPath(linkedAttachmentBaseDir, relative);
+    }
+    return trimmed;
+  }
+  if (trimmed.toLowerCase().startsWith("file://")) {
+    return decodeFileUriToPath(trimmed);
+  }
   return trimmed;
 }
-async function readZoteroSqliteBibData(configuredPath) {
+async function readZoteroSqliteBibData(configuredPath, options) {
   const fs = await loadNodeFs();
   const os = await loadNodeOs();
   const path = await loadNodePath();
   const { zoteroDataDir, dbPath } = await resolveSqliteDatabasePaths(configuredPath);
+  const resolvedLinkedBaseDir = ((options == null ? void 0 : options.linkedAttachmentBaseDir) || "").trim() ? await expandHomePath((options == null ? void 0 : options.linkedAttachmentBaseDir) || "") : "";
   const { fingerprint, lastModifiedIso } = await getSqliteSourceFingerprint(dbPath);
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "zotero-lib-view-sqlite-"));
   let runner = null;
@@ -2973,17 +3151,26 @@ async function readZoteroSqliteBibData(configuredPath) {
         const parentItemKey = asStr(row.parentKey);
         if (!key || !parentItemKey) continue;
         const itemFields = fieldsByItemId.get(itemId) || {};
+        const rawPath = asStr(row.path).trim();
+        const linkMode = normalizeAttachmentLinkMode(row.linkMode);
+        const attachmentUrl = (itemFields.url || "").trim();
         const resolvedPath = resolveAttachmentLocalPath(
-          asStr(row.path),
+          rawPath,
           key,
           zoteroDataDir,
-          (...segments) => path.join(...segments)
+          (...segments) => path.join(...segments),
+          resolvedLinkedBaseDir
         );
+        const filename = rawPath.startsWith("storage:") ? rawPath.slice("storage:".length) : resolvedPath && !resolvedPath.startsWith("attachments:") ? path.basename(resolvedPath) : "";
         attachments.push({
           key,
           parentItemKey,
-          title: itemFields.title || (resolvedPath ? path.basename(resolvedPath) : ""),
+          title: itemFields.title || filename || (resolvedPath ? path.basename(resolvedPath) : ""),
           path: resolvedPath,
+          ...rawPath ? { rawPath } : {},
+          ...filename ? { filename } : {},
+          ...linkMode ? { linkMode } : {},
+          ...attachmentUrl ? { url: attachmentUrl } : {},
           contentType: asStr(row.contentType),
           dateAdded: normalizeZoteroDateToIso(asStr(row.dateAdded)),
           dateModified: normalizeZoteroDateToIso(asStr(row.dateModified)),
@@ -3104,9 +3291,1762 @@ async function readZoteroSqliteBibData(configuredPath) {
   }
 }
 
+// src/pdf-sync.ts
+var PDF_MAGIC = [37, 80, 68, 70, 45];
+function isValidPdfBuffer(bytes) {
+  if (!bytes || bytes.byteLength < PDF_MAGIC.length) return false;
+  const limit = Math.min(bytes.byteLength - PDF_MAGIC.length + 1, 1024);
+  for (let i = 0; i < limit; i++) {
+    let matched = true;
+    for (let j = 0; j < PDF_MAGIC.length; j++) {
+      if (bytes[i + j] !== PDF_MAGIC[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return true;
+  }
+  return false;
+}
+function urlLooksLikePdf(rawUrl) {
+  var _a;
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const pathname = decodeURIComponent(parsed.pathname).toLowerCase();
+    if (pathname.endsWith(".pdf")) return true;
+    const host = parsed.hostname.toLowerCase();
+    if ((host === "arxiv.org" || host.endsWith(".arxiv.org")) && pathname.startsWith("/pdf/")) {
+      return true;
+    }
+    if (/\/pdf\/[^/]+$/i.test(pathname)) return true;
+    if (((_a = parsed.searchParams.get("type")) == null ? void 0 : _a.toLowerCase()) === "pdf") return true;
+  } catch (e) {
+    if (/\.pdf(?:[?#]|$)/i.test(trimmed)) return true;
+  }
+  return false;
+}
+function pathLooksLikePdf(rawPath) {
+  const trimmed = (rawPath || "").trim();
+  if (!trimmed) return false;
+  const withoutPrefix = trimmed.replace(/^(?:storage|attachments):/i, "");
+  return /\.pdf(?:[?#]|$)/i.test(withoutPrefix);
+}
+function isPdfAttachment(attachment) {
+  if (!attachment) return false;
+  if (attachment.itemType && attachment.itemType !== "attachment") return false;
+  const contentType = (attachment.contentType || "").trim().toLowerCase();
+  if (contentType === "application/pdf" || contentType === "application/x-pdf") {
+    return true;
+  }
+  if (pathLooksLikePdf(attachment.path || "") || pathLooksLikePdf(attachment.rawPath || "") || pathLooksLikePdf(attachment.filename || "")) {
+    return true;
+  }
+  const url = (attachment.url || "").trim();
+  if (url && urlLooksLikePdf(url)) {
+    return true;
+  }
+  if (attachment.linkMode === "linked_url" && url && /^https?:\/\//i.test(url)) {
+    const title = (attachment.title || "").toLowerCase();
+    if (/\bpdf\b/.test(title) || title.endsWith(".pdf")) {
+      return true;
+    }
+  }
+  return false;
+}
+function getPdfAttachments(reference) {
+  const list = Array.isArray(reference.attachments) ? reference.attachments : [];
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const att of list) {
+    if (!isPdfAttachment(att)) continue;
+    const key = att.key || extractAttachmentKeyFromAddress(att.select, att.uri);
+    const dedupKey = key || `${att.path || ""}|${att.rawPath || ""}|${att.url || ""}|${att.title || ""}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    result.push(att);
+  }
+  return result;
+}
+function formatByteSize(bytes) {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "\u2014";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+function formatShortTimestamp(mtimeMs) {
+  if (typeof mtimeMs !== "number" || !Number.isFinite(mtimeMs) || mtimeMs <= 0) return "\u2014";
+  const date = new Date(mtimeMs);
+  if (Number.isNaN(date.getTime())) return "\u2014";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+function shortHash(sha256) {
+  return sha256 ? sha256.slice(0, 8) : "";
+}
+async function computeSha256Hex(bytes, isDesktop = import_obsidian3.Platform.isDesktop) {
+  var _a;
+  if (isDesktop) {
+    try {
+      const cryptoMod = await loadNodeCrypto();
+      return cryptoMod.createHash("sha256").update(bytes).digest("hex");
+    } catch (e) {
+    }
+  }
+  const subtle = (_a = globalThis.crypto) == null ? void 0 : _a.subtle;
+  if (!subtle) {
+    throw new Error("SHA-256 hashing is unavailable in this environment.");
+  }
+  const copied = new Uint8Array(bytes.byteLength);
+  copied.set(bytes);
+  const digest = await subtle.digest("SHA-256", copied.buffer);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+function parseZoteroBaseAttachmentPathFromPrefs(prefsContent) {
+  if (!prefsContent) return "";
+  const matches = prefsContent.matchAll(
+    /user_pref\(\s*["']extensions\.zotero\.baseAttachmentPath["']\s*,\s*("(?:\\.|[^"\\])*")\s*\)\s*;/g
+  );
+  let lastValue = "";
+  for (const match of matches) {
+    try {
+      const parsed = JSON.parse(match[1]);
+      if (typeof parsed === "string" && parsed.trim()) {
+        lastValue = parsed.trim();
+      }
+    } catch (e) {
+    }
+  }
+  return lastValue;
+}
+function parseProfilesIniPaths(iniContent, baseDir, joinPath) {
+  const results = [];
+  const installDefaults = [];
+  const defaultProfiles = [];
+  const otherProfiles = [];
+  let section = "";
+  let currentPath = "";
+  let currentIsRelative = true;
+  let currentIsDefault = false;
+  const flushProfile = () => {
+    if (!section.startsWith("Profile") || !currentPath) return;
+    const resolved = currentIsRelative ? joinPath(baseDir, currentPath) : currentPath;
+    if (currentIsDefault) defaultProfiles.push(resolved);
+    else otherProfiles.push(resolved);
+  };
+  for (const rawLine of iniContent.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+    const sectionMatch = line.match(/^\[([^\]]+)\]$/);
+    if (sectionMatch) {
+      flushProfile();
+      section = sectionMatch[1];
+      currentPath = "";
+      currentIsRelative = true;
+      currentIsDefault = false;
+      continue;
+    }
+    const eqIndex = line.indexOf("=");
+    if (eqIndex <= 0) continue;
+    const key = line.slice(0, eqIndex).trim();
+    const value = line.slice(eqIndex + 1).trim();
+    if (section.startsWith("Install") && key === "Default" && value) {
+      installDefaults.push(joinPath(baseDir, value));
+    } else if (section.startsWith("Profile")) {
+      if (key === "Path") currentPath = value;
+      else if (key === "IsRelative") currentIsRelative = value !== "0";
+      else if (key === "Default") currentIsDefault = value === "1";
+    }
+  }
+  flushProfile();
+  for (const candidate of [...installDefaults, ...defaultProfiles, ...otherProfiles]) {
+    if (!results.includes(candidate)) results.push(candidate);
+  }
+  return results;
+}
+async function detectZoteroBaseAttachmentPath(isDesktop = import_obsidian3.Platform.isDesktop) {
+  if (!isDesktop) return "";
+  try {
+    const fs = await loadNodeFs();
+    const os = await loadNodeOs();
+    const path = await loadNodePath();
+    const home = os.homedir();
+    const appData = typeof process !== "undefined" ? process.env.APPDATA || "" : "";
+    const profileRoots = [
+      path.join(home, "Library", "Application Support", "Zotero"),
+      ...appData ? [path.join(appData, "Zotero", "Zotero")] : [],
+      path.join(home, ".zotero", "zotero")
+    ];
+    for (const root2 of profileRoots) {
+      if (!fs.existsSync(root2)) continue;
+      const candidateProfileDirs = [];
+      const iniPath = path.join(root2, "profiles.ini");
+      if (fs.existsSync(iniPath)) {
+        try {
+          const rawIni = await fs.promises.readFile(iniPath);
+          const iniText = new TextDecoder().decode(Uint8Array.from(rawIni));
+          candidateProfileDirs.push(...parseProfilesIniPaths(iniText, root2, (...s) => path.join(...s)));
+        } catch (e) {
+        }
+      }
+      const profilesSubDir = path.join(root2, "Profiles");
+      if (fs.existsSync(profilesSubDir) && typeof fs.promises.readdir === "function") {
+        try {
+          const entries = await fs.promises.readdir(profilesSubDir);
+          for (const entry of entries) {
+            const full = path.join(profilesSubDir, entry);
+            if (!candidateProfileDirs.includes(full)) candidateProfileDirs.push(full);
+          }
+        } catch (e) {
+        }
+      }
+      for (const profileDir of candidateProfileDirs) {
+        const prefsPath = path.join(profileDir, "prefs.js");
+        if (!fs.existsSync(prefsPath)) continue;
+        try {
+          const rawPrefs = await fs.promises.readFile(prefsPath);
+          const prefsText = new TextDecoder().decode(Uint8Array.from(rawPrefs));
+          const detected = parseZoteroBaseAttachmentPathFromPrefs(prefsText);
+          if (detected) return detected;
+        } catch (e) {
+        }
+      }
+    }
+  } catch (e) {
+  }
+  return "";
+}
+function getVaultBasePath(app) {
+  var _a;
+  const adapter = (_a = app == null ? void 0 : app.vault) == null ? void 0 : _a.adapter;
+  if (adapter !== null && typeof adapter === "object" && "getBasePath" in adapter) {
+    const getBasePath = adapter.getBasePath;
+    if (typeof getBasePath === "function") {
+      const resolved = getBasePath.call(adapter);
+      if (typeof resolved === "string") {
+        return resolved.replace(/[\\/]+$/, "");
+      }
+    }
+  }
+  return "";
+}
+function sanitizePdfStem(raw) {
+  return raw.replace(/[\u0000-\u001f\u007f]/g, "").replace(/[/\\?%*:|"<>]/g, "").replace(/\s+/g, " ").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 180);
+}
+function extractOriginalPdfStem(attachment) {
+  const candidates = [];
+  if (attachment.filename) candidates.push(attachment.filename);
+  if (attachment.path) {
+    const cleaned = attachment.path.replace(/^(?:storage|attachments):/i, "");
+    if (!/^https?:\/\//i.test(cleaned)) {
+      candidates.push(cleaned.split(/[\\/]/).pop() || "");
+    }
+  }
+  if (attachment.rawPath) {
+    const cleaned = attachment.rawPath.replace(/^(?:storage|attachments):/i, "");
+    candidates.push(cleaned.split(/[\\/]/).pop() || "");
+  }
+  if (attachment.url) {
+    try {
+      const parsed = new URL(attachment.url);
+      const segment = decodeURIComponent(parsed.pathname.split("/").pop() || "");
+      if (segment) candidates.push(segment);
+    } catch (e) {
+    }
+  }
+  if (attachment.title) candidates.push(attachment.title);
+  for (const candidate of candidates) {
+    const stripped = candidate.trim().replace(/\.pdf$/i, "");
+    const safe = sanitizePdfStem(stripped);
+    if (safe && safe.toLowerCase() !== "pdf" && safe.toLowerCase() !== "full text pdf") {
+      return safe;
+    }
+  }
+  return "";
+}
+function buildPlannedPdfPath(reference, attachment, options) {
+  const nameFields = noteNameFields(reference);
+  const key = reference.citationKey || reference.citeKey || reference.itemKey || "";
+  const originalStem = extractOriginalPdfStem(attachment);
+  const format = (options.pdfFileNameFormat || "{{citeKey}}").trim() || "{{citeKey}}";
+  const values = {
+    citeKey: key,
+    citekey: key,
+    citationKey: key,
+    citationkey: key,
+    fileName: originalStem || key,
+    filename: originalStem || key,
+    originalName: originalStem || key,
+    originalname: originalStem || key,
+    title: reference.title || "",
+    author: nameFields.authorKey,
+    authors: nameFields.authorKey,
+    authorInitials: nameFields.authorKeyInitials,
+    authorsInitials: nameFields.authorKeyInitials,
+    authorFullName: nameFields.authorKeyFullName,
+    authorsFullName: nameFields.authorKeyFullName,
+    year: nameFields.year,
+    date: nameFields.year
+  };
+  const usesFileNameToken = /\{\{(?:fileName|filename|originalName|originalname)\}\}/.test(format);
+  const rendered = format.replace(/\.pdf$/i, "").replace(
+    /\{\{(\w+)\}\}/g,
+    (token, field) => Object.prototype.hasOwnProperty.call(values, field) ? values[field] || "" : token
+  );
+  let stem = sanitizePdfStem(rendered);
+  if (!stem) {
+    const attKey = attachment.key || extractAttachmentKeyFromAddress(attachment.select, attachment.uri);
+    stem = sanitizePdfStem(originalStem || key || attKey || "attachment") || "attachment";
+  }
+  if (options.totalInReference > 1 && options.indexInReference > 0 && !usesFileNameToken) {
+    stem = sanitizePdfStem(`${stem}-${options.indexInReference + 1}`);
+  }
+  const folder = (options.pdfCopyFolder || "").trim().replace(/^\/+|\/+$/g, "");
+  const rawTarget = folder ? `${folder}/${stem}.pdf` : `${stem}.pdf`;
+  return vaultRelativePath(rawTarget);
+}
+function buildVaultPdfIndex(app) {
+  var _a, _b;
+  const allFiles = typeof ((_a = app == null ? void 0 : app.vault) == null ? void 0 : _a.getFiles) === "function" ? app.vault.getFiles() : [];
+  const pdfFiles = allFiles.filter((file) => /\.pdf$/i.test(file.path));
+  const byPath = /* @__PURE__ */ new Map();
+  const byLowerPath = /* @__PURE__ */ new Map();
+  const byLowerName = /* @__PURE__ */ new Map();
+  const bySize = /* @__PURE__ */ new Map();
+  for (const file of pdfFiles) {
+    const normalized = (0, import_obsidian3.normalizePath)(file.path);
+    byPath.set(normalized, file);
+    byLowerPath.set(normalized.toLowerCase(), file);
+    const lowerName = file.name.toLowerCase();
+    const nameList = byLowerName.get(lowerName);
+    if (nameList) nameList.push(file);
+    else byLowerName.set(lowerName, [file]);
+    const size = (_b = file.stat) == null ? void 0 : _b.size;
+    if (typeof size === "number" && Number.isFinite(size) && size >= 0) {
+      const sizeList = bySize.get(size);
+      if (sizeList) sizeList.push(file);
+      else bySize.set(size, [file]);
+    }
+  }
+  return {
+    files: pdfFiles,
+    byPath,
+    byLowerPath,
+    byLowerName,
+    bySize,
+    hashCache: /* @__PURE__ */ new Map()
+  };
+}
+function registerFileInVaultIndex(index, file, sha256, byteSize) {
+  var _a;
+  const normalized = (0, import_obsidian3.normalizePath)(file.path);
+  const existing = index.byPath.get(normalized);
+  if (!existing) {
+    index.files.push(file);
+    index.byPath.set(normalized, file);
+    index.byLowerPath.set(normalized.toLowerCase(), file);
+    const lowerName = file.name.toLowerCase();
+    const nameList = index.byLowerName.get(lowerName);
+    if (nameList) {
+      if (!nameList.includes(file)) nameList.push(file);
+    } else {
+      index.byLowerName.set(lowerName, [file]);
+    }
+  }
+  const size = typeof byteSize === "number" && Number.isFinite(byteSize) && byteSize >= 0 ? byteSize : (_a = file.stat) == null ? void 0 : _a.size;
+  if (typeof size === "number" && Number.isFinite(size) && size >= 0) {
+    const sizeList = index.bySize.get(size);
+    if (sizeList) {
+      if (!sizeList.includes(file)) sizeList.push(file);
+    } else {
+      index.bySize.set(size, [file]);
+    }
+  }
+  if (sha256) {
+    index.hashCache.set(normalized, sha256);
+  } else {
+    index.hashCache.delete(normalized);
+  }
+}
+function findExistingVaultPdfForReference(app, reference, settings) {
+  const pdfs = getPdfAttachments(reference);
+  for (let i = 0; i < pdfs.length; i++) {
+    const planned = buildPlannedPdfPath(reference, pdfs[i], {
+      pdfCopyFolder: settings.pdfCopyFolder,
+      pdfFileNameFormat: settings.pdfFileNameFormat,
+      indexInReference: i,
+      totalInReference: pdfs.length
+    });
+    const exact = app.vault.getAbstractFileByPath(planned);
+    if (exact instanceof import_obsidian3.TFile && /\.pdf$/i.test(exact.path)) {
+      return exact;
+    }
+  }
+  return null;
+}
+async function readVaultFileBytes(app, file) {
+  if (typeof app.vault.readBinary === "function") {
+    const buf = await app.vault.readBinary(file);
+    return new Uint8Array(buf);
+  }
+  const adapter = app.vault.adapter;
+  if (typeof adapter.readBinary === "function") {
+    const buf = await adapter.readBinary(file.path);
+    return new Uint8Array(buf);
+  }
+  throw new Error(`Vault adapter cannot read binary file "${file.path}".`);
+}
+async function getVaultFileHash(app, file, index, isDesktop) {
+  var _a, _b, _c, _d, _e, _f;
+  const normalized = (0, import_obsidian3.normalizePath)(file.path);
+  const cached = index.hashCache.get(normalized);
+  if (cached) {
+    return {
+      sha256: cached,
+      size: (_b = (_a = file.stat) == null ? void 0 : _a.size) != null ? _b : 0,
+      mtimeMs: (_d = (_c = file.stat) == null ? void 0 : _c.mtime) != null ? _d : 0
+    };
+  }
+  const bytes = await readVaultFileBytes(app, file);
+  const sha256 = await computeSha256Hex(bytes, isDesktop);
+  index.hashCache.set(normalized, sha256);
+  return {
+    sha256,
+    size: bytes.byteLength,
+    mtimeMs: (_f = (_e = file.stat) == null ? void 0 : _e.mtime) != null ? _f : 0
+  };
+}
+function classifySourceKind(attachment) {
+  if (attachment.linkMode === "linked_url") return "linked-url";
+  if (attachment.linkMode === "linked_file") return "linked-file";
+  if (attachment.linkMode === "imported_file" || attachment.linkMode === "imported_url") return "storage";
+  const rawPath = (attachment.rawPath || attachment.path || "").trim();
+  const url = (attachment.url || "").trim();
+  if (rawPath.startsWith("attachments:")) return "linked-file";
+  if (rawPath.startsWith("storage:") || /[\\/]storage[\\/][A-Za-z0-9]+[\\/]/i.test(rawPath)) {
+    return "storage";
+  }
+  if (/^https?:\/\//i.test(rawPath)) {
+    return /\/api\/users\/\d+\/items\/[A-Za-z0-9]+\/file/i.test(rawPath) ? "local-api" : "linked-url";
+  }
+  if (!rawPath && /^https?:\/\//i.test(url)) return "linked-url";
+  if (rawPath) return "linked-file";
+  return "storage";
+}
+async function expandHomePathDesktop(rawPath) {
+  const os = await loadNodeOs();
+  const path = await loadNodePath();
+  const trimmed = (rawPath || "").trim();
+  if (!trimmed) return "";
+  if (trimmed === "~") return os.homedir();
+  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+    return path.join(os.homedir(), trimmed.slice(2));
+  }
+  return path.resolve(trimmed);
+}
+function normalizeForComparison(filePath) {
+  return filePath.replace(/\\/g, "/").replace(/\/+$/, "");
+}
+function computeVaultRelativeIfInside(candidateRealPath, vaultRealPath) {
+  if (!candidateRealPath || !vaultRealPath) return null;
+  const normCandidate = normalizeForComparison(candidateRealPath);
+  const normVault = normalizeForComparison(vaultRealPath);
+  const isCaseInsensitive = typeof process !== "undefined" && (process.platform === "darwin" || process.platform === "win32");
+  const cmpCandidate = isCaseInsensitive ? normCandidate.toLowerCase() : normCandidate;
+  const cmpVault = isCaseInsensitive ? normVault.toLowerCase() : normVault;
+  if (cmpCandidate === cmpVault) return null;
+  if (!cmpCandidate.startsWith(cmpVault + "/")) return null;
+  const relative = normCandidate.slice(normVault.length + 1);
+  try {
+    return vaultRelativePath(relative);
+  } catch (e) {
+    return null;
+  }
+}
+async function resolveZoteroStorageDir(settings) {
+  const path = await loadNodePath();
+  const manual = (settings.zoteroStoragePathManual || "").trim();
+  if (manual) {
+    const expanded = await expandHomePathDesktop(manual);
+    const lower = expanded.replace(/[\\/]+$/, "").toLowerCase();
+    if (lower.endsWith("/zotero") || lower.endsWith("\\zotero")) {
+      return path.join(expanded, "storage");
+    }
+    return expanded;
+  }
+  const { zoteroDataDir } = await resolveSqliteDatabasePaths(settings.zoteroDataDir);
+  return path.join(zoteroDataDir, "storage");
+}
+async function resolveLocalPdfSource(attachment, attachmentKey, settings, vaultBasePath, detectedBaseAttachmentPath) {
+  const fs = await loadNodeFs();
+  const path = await loadNodePath();
+  const candidates = [];
+  const pushCandidate = (candidate) => {
+    const trimmed = (candidate || "").trim();
+    if (!trimmed) return;
+    if (!candidates.includes(trimmed)) candidates.push(trimmed);
+  };
+  const rawPath = (attachment.rawPath || "").trim();
+  const attPath = (attachment.path || "").trim();
+  const attUrl = (attachment.url || "").trim();
+  const filename = (attachment.filename || "").trim();
+  const configuredLinkedBase = (settings.zoteroLinkedAttachmentBaseDir || "").trim() ? await expandHomePathDesktop(settings.zoteroLinkedAttachmentBaseDir) : "";
+  const autoLinkedBase = detectedBaseAttachmentPath ? await expandHomePathDesktop(detectedBaseAttachmentPath) : "";
+  const storageDir = await resolveZoteroStorageDir(settings);
+  const zoteroDataDir = path.dirname(storageDir);
+  const addPrefixedCandidates = (value) => {
+    if (!value) return;
+    if (/^file:\/\//i.test(value)) {
+      pushCandidate(decodeFileUriToPath(value));
+      return;
+    }
+    if (value.startsWith("storage:")) {
+      const rel = value.slice("storage:".length).replace(/^[/\\]+/, "");
+      if (rel && attachmentKey) {
+        pushCandidate(path.join(storageDir, attachmentKey, rel));
+      }
+      return;
+    }
+    if (value.startsWith("attachments:")) {
+      const relSegments = value.slice("attachments:".length).replace(/\\/g, "/").replace(/^\/+/, "").split("/").filter(Boolean);
+      if (relSegments.length > 0) {
+        if (configuredLinkedBase) pushCandidate(path.join(configuredLinkedBase, ...relSegments));
+        if (autoLinkedBase) pushCandidate(path.join(autoLinkedBase, ...relSegments));
+        if (vaultBasePath) pushCandidate(path.join(vaultBasePath, ...relSegments));
+        pushCandidate(path.join(zoteroDataDir, ...relSegments));
+      }
+      return;
+    }
+    if (/^https?:\/\//i.test(value)) {
+      return;
+    }
+    const isAbs = typeof path.isAbsolute === "function" ? path.isAbsolute(value) : /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value);
+    if (isAbs) {
+      pushCandidate(value);
+    } else {
+      if (vaultBasePath) pushCandidate(path.join(vaultBasePath, value));
+      if (configuredLinkedBase) pushCandidate(path.join(configuredLinkedBase, value));
+      if (autoLinkedBase) pushCandidate(path.join(autoLinkedBase, value));
+      if (attachmentKey) pushCandidate(path.join(storageDir, attachmentKey, path.basename(value)));
+    }
+  };
+  addPrefixedCandidates(attPath);
+  if (rawPath && rawPath !== attPath) {
+    addPrefixedCandidates(rawPath);
+  }
+  if (/^file:\/\//i.test(attUrl)) {
+    pushCandidate(decodeFileUriToPath(attUrl));
+  }
+  if (attachmentKey && filename) {
+    pushCandidate(path.join(storageDir, attachmentKey, filename));
+  }
+  if (attachmentKey && !filename) {
+    const attDir = path.join(storageDir, attachmentKey);
+    if (fs.existsSync(attDir) && typeof fs.promises.readdir === "function") {
+      try {
+        const entries = await fs.promises.readdir(attDir);
+        const pdf = entries.find((name) => /\.pdf$/i.test(name));
+        if (pdf) pushCandidate(path.join(attDir, pdf));
+      } catch (e) {
+      }
+    }
+  }
+  let vaultRealPath = "";
+  if (vaultBasePath) {
+    try {
+      vaultRealPath = typeof fs.promises.realpath === "function" ? await fs.promises.realpath(vaultBasePath) : path.resolve(vaultBasePath);
+    } catch (e) {
+      vaultRealPath = path.resolve(vaultBasePath);
+    }
+  }
+  for (const candidate of candidates) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const stat = typeof fs.promises.stat === "function" ? await fs.promises.stat(candidate) : fs.statSync(candidate);
+      if (!stat.isFile()) continue;
+      let realPath = path.resolve(candidate);
+      if (typeof fs.promises.realpath === "function") {
+        try {
+          realPath = await fs.promises.realpath(candidate);
+        } catch (e) {
+        }
+      }
+      return {
+        localPath: candidate,
+        realPath,
+        size: stat.size,
+        mtimeMs: stat.mtimeMs,
+        vaultRelativePath: computeVaultRelativeIfInside(realPath, vaultRealPath)
+      };
+    } catch (e) {
+    }
+  }
+  return null;
+}
+async function fetchBinaryUrl(url, isDesktop, customFetcher) {
+  if (customFetcher) {
+    return customFetcher(url);
+  }
+  if (isDesktop) {
+    return desktopNodeHttpGetBinary(url);
+  }
+  const response = await (0, import_obsidian3.requestUrl)({
+    url,
+    method: "GET",
+    headers: {
+      Accept: "application/pdf, application/octet-stream;q=0.9, */*;q=0.8"
+    },
+    throw: false
+  });
+  const headers = {};
+  for (const [key, value] of Object.entries(response.headers || {})) {
+    headers[key.toLowerCase()] = value;
+  }
+  return {
+    status: response.status,
+    data: new Uint8Array(response.arrayBuffer),
+    headers,
+    finalUrl: url
+  };
+}
+function normalizeCandidatePdfUrl(rawUrl) {
+  const trimmed = (rawUrl || "").trim();
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "arxiv.org" || host.endsWith(".arxiv.org")) {
+      const absMatch = parsed.pathname.match(/^\/abs\/([^/]+?)(?:\.pdf)?$/i);
+      if (absMatch) {
+        return `https://arxiv.org/pdf/${absMatch[1]}.pdf`;
+      }
+    }
+  } catch (e) {
+  }
+  return trimmed;
+}
+function determineNewerSide(sourceMtimeMs, vaultMtimeMs) {
+  if (typeof sourceMtimeMs !== "number" || !Number.isFinite(sourceMtimeMs) || sourceMtimeMs <= 0 || typeof vaultMtimeMs !== "number" || !Number.isFinite(vaultMtimeMs) || vaultMtimeMs <= 0) {
+    return "unknown";
+  }
+  const diff = sourceMtimeMs - vaultMtimeMs;
+  if (Math.abs(diff) < 2e3) return "equal";
+  return diff > 0 ? "zotero" : "vault";
+}
+function defaultActionForConflict(policy) {
+  if (policy === "overwrite") return "overwrite";
+  if (policy === "keep-both") return "keep-both";
+  return "skip";
+}
+function findVaultFileAtPath(index, targetPath) {
+  const normalized = (0, import_obsidian3.normalizePath)(targetPath);
+  return index.byPath.get(normalized) || index.byLowerPath.get(normalized.toLowerCase()) || null;
+}
+function collectFilenameCandidatesInVault(index, targetPath, attachment, citeKey) {
+  const names = /* @__PURE__ */ new Set();
+  const targetName = targetPath.split("/").pop();
+  if (targetName) names.add(targetName.toLowerCase());
+  const originalStem = extractOriginalPdfStem(attachment);
+  if (originalStem) names.add(`${originalStem}.pdf`.toLowerCase());
+  if (attachment.filename) names.add(attachment.filename.toLowerCase());
+  if (citeKey) names.add(`${citeKey}.pdf`.toLowerCase());
+  const found = [];
+  const seenPaths = /* @__PURE__ */ new Set();
+  for (const name of names) {
+    const matches = index.byLowerName.get(name);
+    if (!matches) continue;
+    for (const file of matches) {
+      if (seenPaths.has(file.path)) continue;
+      seenPaths.add(file.path);
+      found.push(file);
+    }
+  }
+  return found;
+}
+async function fetchPdfFromRemoteUrl(url, isDesktop, customFetcher) {
+  const normalizedUrl = normalizeCandidatePdfUrl(url);
+  try {
+    const response = await fetchBinaryUrl(normalizedUrl, isDesktop, customFetcher);
+    if (response.status < 200 || response.status >= 300) {
+      return { ok: false, reason: `HTTP ${response.status} while downloading ${normalizedUrl}` };
+    }
+    if (!isValidPdfBuffer(response.data)) {
+      const contentType = response.headers["content-type"] || "unknown content type";
+      return {
+        ok: false,
+        reason: `Downloaded content is not a valid PDF (${contentType}; may require browser login or paywall access).`
+      };
+    }
+    return { ok: true, bytes: response.data, finalUrl: response.finalUrl || normalizedUrl };
+  } catch (error) {
+    return {
+      ok: false,
+      reason: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+async function inspectSinglePdfAttachment(params) {
+  const {
+    app,
+    reference,
+    attachment,
+    indexInReference,
+    totalInReference,
+    settings,
+    vaultIndex,
+    isDesktop,
+    vaultBasePath,
+    detectedBaseAttachmentPath,
+    binaryHttpGet,
+    preferImmediateUrlCheck,
+    usedTargetPaths,
+    localApiProbeState
+  } = params;
+  const citeKey = reference.citationKey || reference.citeKey || reference.itemKey || "";
+  const attachmentKey = attachment.key || extractAttachmentKeyFromAddress(attachment.select, attachment.uri);
+  const attachmentTitle = attachment.title || extractOriginalPdfStem(attachment) || `${citeKey || "attachment"}.pdf`;
+  let targetPath = buildPlannedPdfPath(reference, attachment, {
+    pdfCopyFolder: settings.pdfCopyFolder,
+    pdfFileNameFormat: settings.pdfFileNameFormat,
+    indexInReference,
+    totalInReference
+  });
+  let suffix = 2;
+  const baseTargetWithoutExt = targetPath.replace(/\.pdf$/i, "");
+  while (usedTargetPaths.has(targetPath.toLowerCase())) {
+    targetPath = `${baseTargetWithoutExt}-${suffix}.pdf`;
+    suffix++;
+  }
+  usedTargetPaths.add(targetPath.toLowerCase());
+  let sourceKind = classifySourceKind(attachment);
+  const id = `${citeKey || reference.itemKey || "item"}::${attachmentKey || indexInReference}::${targetPath}`;
+  const baseResult = () => ({
+    id,
+    citeKey,
+    title: reference.title || citeKey,
+    reference,
+    attachment,
+    attachmentKey,
+    attachmentTitle,
+    sourceKind,
+    sourceDisplay: attachment.path || attachment.rawPath || attachment.url || attachmentTitle,
+    targetPath
+  });
+  let sourceBytes;
+  let sourceSize;
+  let sourceMtimeMs;
+  let sourceSha256;
+  let sourceLocalPath;
+  let sourceUrl;
+  let sourceVaultRelativePath = null;
+  let sourceDisplay = attachment.path || attachment.rawPath || attachment.url || attachmentTitle;
+  const loadLocalBytes = async () => {
+    if (sourceBytes) return sourceBytes;
+    if (!sourceLocalPath) throw new Error("Local PDF path is unavailable.");
+    const fs = await loadNodeFs();
+    const raw = await fs.promises.readFile(sourceLocalPath);
+    sourceBytes = Uint8Array.from(raw);
+    sourceSize = sourceBytes.byteLength;
+    return sourceBytes;
+  };
+  const ensureSourceHash = async () => {
+    if (sourceSha256) return sourceSha256;
+    const bytes = await loadLocalBytes();
+    sourceSha256 = await computeSha256Hex(bytes, isDesktop);
+    return sourceSha256;
+  };
+  if (isDesktop && sourceKind !== "linked-url") {
+    const local = await resolveLocalPdfSource(
+      attachment,
+      attachmentKey,
+      settings,
+      vaultBasePath,
+      detectedBaseAttachmentPath
+    );
+    if (local) {
+      sourceLocalPath = local.localPath;
+      sourceSize = local.size;
+      sourceMtimeMs = local.mtimeMs;
+      sourceVaultRelativePath = local.vaultRelativePath;
+      sourceDisplay = local.localPath;
+    }
+  }
+  const shouldTryLocalApi = Boolean(attachmentKey) && !localApiProbeState.unavailable && (settings.dataSource === "zotero-local-api" || /\/api\/users\/\d+\/items\/[A-Za-z0-9]+\/file/i.test(attachment.path || "") || isDesktop && (attachment.rawPath || attachment.path || "").trim().startsWith("attachments:"));
+  const rawLocalApiFileUrl = shouldTryLocalApi ? `${normalizeLocalApiBaseUrl(settings.zoteroLocalApiUrl || DEFAULT_ZOTERO_LOCAL_API_URL)}/api/users/0/items/${attachmentKey}/file` : "";
+  if (!sourceLocalPath && sourceKind !== "linked-url" && rawLocalApiFileUrl) {
+    const fetched = await fetchPdfFromRemoteUrl(rawLocalApiFileUrl, isDesktop, binaryHttpGet);
+    if (fetched.ok && fetched.bytes) {
+      sourceKind = "local-api";
+      sourceUrl = fetched.finalUrl || rawLocalApiFileUrl;
+      sourceDisplay = sourceUrl;
+      sourceBytes = fetched.bytes;
+      sourceSize = fetched.bytes.byteLength;
+      sourceSha256 = await computeSha256Hex(fetched.bytes, isDesktop);
+    } else if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|timed out/i.test(fetched.reason || "")) {
+      localApiProbeState.unavailable = true;
+    }
+  }
+  const linkedHttpUrl = (attachment.url && /^https?:\/\//i.test(attachment.url) ? attachment.url.trim() : "") || (attachment.path && /^https?:\/\//i.test(attachment.path) && !/\/api\/users\/\d+\/items\//i.test(attachment.path) ? attachment.path.trim() : "");
+  if (!sourceLocalPath && !sourceBytes && linkedHttpUrl) {
+    sourceKind = "linked-url";
+    sourceUrl = normalizeCandidatePdfUrl(linkedHttpUrl);
+    sourceDisplay = sourceUrl;
+    if (!settings.pdfDownloadLinkedUrls) {
+      return {
+        ...baseResult(),
+        sourceKind,
+        sourceUrl,
+        sourceDisplay,
+        status: "unresolved",
+        matchReason: "none",
+        recommendedAction: "skip",
+        selectedAction: "skip",
+        detail: "Linked URL attachment cannot be downloaded while 'Download Linked URL PDFs' is disabled.",
+        resolutionHint: "Enable 'Download Linked URL PDFs' in Settings \u2192 PDF Attachments to download and compare linked PDF URLs."
+      };
+    }
+    const targetExisting = findVaultFileAtPath(vaultIndex, targetPath);
+    const nameExisting = collectFilenameCandidatesInVault(vaultIndex, targetPath, attachment, citeKey);
+    const needsImmediateFetch = preferImmediateUrlCheck || targetExisting !== null || nameExisting.length > 0;
+    if (!needsImmediateFetch) {
+      return {
+        ...baseResult(),
+        sourceKind,
+        sourceUrl,
+        sourceDisplay,
+        deferredDownload: true,
+        status: "missing",
+        matchReason: "none",
+        recommendedAction: "copy",
+        selectedAction: "copy",
+        detail: `Not found at ${targetPath}. Ready to download from linked URL and verify PDF header & hash before saving.`
+      };
+    }
+    const fetched = await fetchPdfFromRemoteUrl(sourceUrl, isDesktop, binaryHttpGet);
+    if (!fetched.ok || !fetched.bytes) {
+      return {
+        ...baseResult(),
+        sourceKind,
+        sourceUrl,
+        sourceDisplay,
+        status: "unresolved",
+        matchReason: "none",
+        recommendedAction: "skip",
+        selectedAction: "skip",
+        detail: `Failed to fetch linked PDF URL: ${fetched.reason || "Unknown error"}`,
+        resolutionHint: "Open the URL in a browser to download the PDF manually, or save it in Zotero as a stored/linked local file."
+      };
+    }
+    sourceBytes = fetched.bytes;
+    sourceSize = fetched.bytes.byteLength;
+    sourceSha256 = await computeSha256Hex(fetched.bytes, isDesktop);
+  }
+  if (!sourceLocalPath && !sourceBytes) {
+    const isAttachmentsPrefix = (attachment.rawPath || attachment.path || "").trim().startsWith("attachments:");
+    const hint = !isDesktop ? "Copying local Zotero files requires the desktop app. On mobile, only Linked URL PDFs or Zotero Local API attachments can be fetched." : isAttachmentsPrefix ? "This is a Zotero relative linked attachment ('attachments:...'). Set 'Zotero Linked Attachment Base Directory' in Settings \u2192 PDF Attachments (or ensure Zotero prefs.js has extensions.zotero.baseAttachmentPath)." : sourceKind === "linked-file" ? "Verify that the linked file still exists on disk or configure 'Zotero Linked Attachment Base Directory' in Settings." : "Verify your Zotero Data Directory / Zotero Storage Folder setting, or enable Zotero Local API.";
+    return {
+      ...baseResult(),
+      sourceKind,
+      sourceDisplay,
+      status: "unresolved",
+      matchReason: "none",
+      recommendedAction: "skip",
+      selectedAction: "skip",
+      detail: `Source PDF could not be located (${sourceDisplay || "missing path"}).`,
+      resolutionHint: hint
+    };
+  }
+  if (sourceVaultRelativePath) {
+    const targetFile = findVaultFileAtPath(vaultIndex, targetPath);
+    const sameTarget = sourceVaultRelativePath.toLowerCase() === targetPath.toLowerCase();
+    if (sameTarget || !targetFile) {
+      return {
+        ...baseResult(),
+        sourceKind,
+        sourceLocalPath,
+        sourceDisplay,
+        sourceSize,
+        sourceMtimeMs,
+        existingVaultPath: sourceVaultRelativePath,
+        vaultSize: sourceSize,
+        vaultMtimeMs: sourceMtimeMs,
+        newerSide: "equal",
+        status: "linked-in-vault",
+        matchReason: "linked-inside-vault",
+        recommendedAction: "skip",
+        selectedAction: "skip",
+        detail: sameTarget ? `Zotero already links directly to this Vault file (${sourceVaultRelativePath}). No copy needed.` : `Zotero already links directly to a PDF inside your Vault (${sourceVaultRelativePath}). Skipping to avoid creating a duplicate.`
+      };
+    }
+    const srcHash = await ensureSourceHash();
+    const targetHashInfo = await getVaultFileHash(app, targetFile, vaultIndex, isDesktop);
+    if (srcHash === targetHashInfo.sha256) {
+      return {
+        ...baseResult(),
+        sourceKind,
+        sourceLocalPath,
+        sourceDisplay,
+        sourceSize,
+        sourceMtimeMs,
+        sourceSha256: srcHash,
+        existingVaultPath: targetFile.path,
+        vaultSize: targetHashInfo.size,
+        vaultMtimeMs: targetHashInfo.mtimeMs,
+        vaultSha256: targetHashInfo.sha256,
+        newerSide: "equal",
+        status: "identical",
+        matchReason: "target-path",
+        recommendedAction: "skip",
+        selectedAction: "skip",
+        detail: `Already in Vault at ${targetFile.path} and identical (SHA-256 ${shortHash(srcHash)}). Zotero links to ${sourceVaultRelativePath}.`
+      };
+    }
+    const newerSide = determineNewerSide(sourceMtimeMs, targetHashInfo.mtimeMs);
+    const conflictAction = defaultActionForConflict(settings.pdfConflictPolicy);
+    return {
+      ...baseResult(),
+      sourceKind,
+      sourceLocalPath,
+      sourceDisplay,
+      sourceSize,
+      sourceMtimeMs,
+      sourceSha256: srcHash,
+      existingVaultPath: targetFile.path,
+      vaultSize: targetHashInfo.size,
+      vaultMtimeMs: targetHashInfo.mtimeMs,
+      vaultSha256: targetHashInfo.sha256,
+      newerSide,
+      status: "different",
+      matchReason: "target-path",
+      recommendedAction: conflictAction,
+      selectedAction: conflictAction,
+      detail: `Differs from Vault file ${targetFile.path} (Zotero ${formatByteSize(sourceSize)}, SHA-256 ${shortHash(srcHash)} vs Vault ${formatByteSize(targetHashInfo.size)}, SHA-256 ${shortHash(targetHashInfo.sha256)}).`
+    };
+  }
+  const existingAtTarget = findVaultFileAtPath(vaultIndex, targetPath);
+  if (existingAtTarget) {
+    const srcHash = await ensureSourceHash();
+    const vaultInfo = await getVaultFileHash(app, existingAtTarget, vaultIndex, isDesktop);
+    if (srcHash === vaultInfo.sha256) {
+      return {
+        ...baseResult(),
+        sourceKind,
+        sourceLocalPath,
+        sourceUrl,
+        sourceDisplay,
+        sourceSize,
+        sourceMtimeMs,
+        sourceSha256: srcHash,
+        existingVaultPath: existingAtTarget.path,
+        vaultSize: vaultInfo.size,
+        vaultMtimeMs: vaultInfo.mtimeMs,
+        vaultSha256: vaultInfo.sha256,
+        newerSide: "equal",
+        status: "identical",
+        matchReason: "target-path",
+        recommendedAction: "skip",
+        selectedAction: "skip",
+        detail: `Already in Vault at ${existingAtTarget.path} and identical (SHA-256 ${shortHash(srcHash)}).`
+      };
+    }
+    const newerSide = determineNewerSide(sourceMtimeMs, vaultInfo.mtimeMs);
+    const conflictAction = defaultActionForConflict(settings.pdfConflictPolicy);
+    return {
+      ...baseResult(),
+      sourceKind,
+      sourceLocalPath,
+      sourceUrl,
+      sourceDisplay,
+      sourceSize,
+      sourceMtimeMs,
+      sourceSha256: srcHash,
+      sourceBytes,
+      existingVaultPath: existingAtTarget.path,
+      vaultSize: vaultInfo.size,
+      vaultMtimeMs: vaultInfo.mtimeMs,
+      vaultSha256: vaultInfo.sha256,
+      newerSide,
+      status: "different",
+      matchReason: "target-path",
+      recommendedAction: conflictAction,
+      selectedAction: conflictAction,
+      detail: `Inconsistent with ${existingAtTarget.path}: Zotero (${formatByteSize(sourceSize)}, ${shortHash(srcHash)}) vs Vault (${formatByteSize(vaultInfo.size)}, ${shortHash(vaultInfo.sha256)}).`
+    };
+  }
+  const filenameMatches = collectFilenameCandidatesInVault(vaultIndex, targetPath, attachment, citeKey);
+  let firstFilenameDiff = null;
+  if (filenameMatches.length > 0) {
+    const srcHash = await ensureSourceHash();
+    for (const candidateFile of filenameMatches) {
+      const vaultInfo = await getVaultFileHash(app, candidateFile, vaultIndex, isDesktop);
+      if (vaultInfo.sha256 === srcHash) {
+        return {
+          ...baseResult(),
+          sourceKind,
+          sourceLocalPath,
+          sourceUrl,
+          sourceDisplay,
+          sourceSize,
+          sourceMtimeMs,
+          sourceSha256: srcHash,
+          existingVaultPath: candidateFile.path,
+          vaultSize: vaultInfo.size,
+          vaultMtimeMs: vaultInfo.mtimeMs,
+          vaultSha256: vaultInfo.sha256,
+          newerSide: "equal",
+          status: "identical-elsewhere",
+          matchReason: "filename-and-hash",
+          recommendedAction: "skip",
+          selectedAction: "skip",
+          detail: `Identical PDF already exists in Vault at ${candidateFile.path} (SHA-256 ${shortHash(srcHash)}).`
+        };
+      }
+      if (!firstFilenameDiff) {
+        firstFilenameDiff = { file: candidateFile, ...vaultInfo };
+      }
+    }
+  }
+  if (typeof sourceSize === "number" && sourceSize > 0) {
+    const sameSizeFiles = vaultIndex.bySize.get(sourceSize) || [];
+    if (sameSizeFiles.length > 0) {
+      const srcHash = await ensureSourceHash();
+      for (const candidateFile of sameSizeFiles) {
+        const vaultInfo = await getVaultFileHash(app, candidateFile, vaultIndex, isDesktop);
+        if (vaultInfo.sha256 === srcHash) {
+          return {
+            ...baseResult(),
+            sourceKind,
+            sourceLocalPath,
+            sourceUrl,
+            sourceDisplay,
+            sourceSize,
+            sourceMtimeMs,
+            sourceSha256: srcHash,
+            existingVaultPath: candidateFile.path,
+            vaultSize: vaultInfo.size,
+            vaultMtimeMs: vaultInfo.mtimeMs,
+            vaultSha256: vaultInfo.sha256,
+            newerSide: "equal",
+            status: "identical-elsewhere",
+            matchReason: "content-hash",
+            recommendedAction: "skip",
+            selectedAction: "skip",
+            detail: `Identical PDF already exists in Vault under another path/name: ${candidateFile.path} (SHA-256 ${shortHash(srcHash)}).`
+          };
+        }
+      }
+    }
+  }
+  if (firstFilenameDiff) {
+    const srcHash = await ensureSourceHash();
+    const newerSide = determineNewerSide(sourceMtimeMs, firstFilenameDiff.mtimeMs);
+    const conflictAction = defaultActionForConflict(settings.pdfConflictPolicy);
+    return {
+      ...baseResult(),
+      sourceKind,
+      sourceLocalPath,
+      sourceUrl,
+      sourceDisplay,
+      sourceSize,
+      sourceMtimeMs,
+      sourceSha256: srcHash,
+      sourceBytes,
+      existingVaultPath: firstFilenameDiff.file.path,
+      vaultSize: firstFilenameDiff.size,
+      vaultMtimeMs: firstFilenameDiff.mtimeMs,
+      vaultSha256: firstFilenameDiff.sha256,
+      newerSide,
+      status: "different-elsewhere",
+      matchReason: "filename-different",
+      recommendedAction: conflictAction,
+      selectedAction: conflictAction,
+      detail: `A same-named PDF exists at ${firstFilenameDiff.file.path} with different content: Zotero (${formatByteSize(sourceSize)}, ${shortHash(srcHash)}) vs Vault (${formatByteSize(firstFilenameDiff.size)}, ${shortHash(firstFilenameDiff.sha256)}).`
+    };
+  }
+  if (sourceLocalPath && !sourceBytes) {
+    const bytes = await loadLocalBytes();
+    if (!isValidPdfBuffer(bytes)) {
+      return {
+        ...baseResult(),
+        sourceKind,
+        sourceLocalPath,
+        sourceDisplay,
+        sourceSize,
+        sourceMtimeMs,
+        status: "unresolved",
+        matchReason: "none",
+        recommendedAction: "skip",
+        selectedAction: "skip",
+        detail: `File at ${sourceLocalPath} does not have a valid %PDF- header.`,
+        resolutionHint: "Check whether the attachment file in Zotero is corrupted or actually an HTML/placeholder file."
+      };
+    }
+  }
+  return {
+    ...baseResult(),
+    sourceKind,
+    sourceLocalPath,
+    sourceUrl,
+    sourceDisplay,
+    sourceSize,
+    sourceMtimeMs,
+    sourceSha256,
+    sourceBytes,
+    status: "missing",
+    matchReason: "none",
+    recommendedAction: "copy",
+    selectedAction: "copy",
+    detail: `Not in Vault yet. Ready to copy to ${targetPath} (${formatByteSize(sourceSize)}).`
+  };
+}
+async function inspectPdfAttachmentsForReferences(app, references, settings, env = {}) {
+  var _a, _b, _c, _d, _e, _f, _g;
+  const isDesktop = (_a = env.isDesktop) != null ? _a : import_obsidian3.Platform.isDesktop;
+  const vaultBasePath = (_b = env.vaultBasePath) != null ? _b : isDesktop ? getVaultBasePath(app) : "";
+  const detectedBaseAttachmentPath = (_c = env.detectedBaseAttachmentPath) != null ? _c : isDesktop && !(settings.zoteroLinkedAttachmentBaseDir || "").trim() ? await detectZoteroBaseAttachmentPath(isDesktop) : "";
+  const vaultIndex = buildVaultPdfIndex(app);
+  const preferImmediateUrlCheck = (_d = env.preferImmediateUrlCheck) != null ? _d : references.length <= 1;
+  const workItems = [];
+  for (const reference of references) {
+    const pdfs = getPdfAttachments(reference);
+    pdfs.forEach((attachment, indexInReference) => {
+      workItems.push({ reference, attachment, indexInReference, totalInReference: pdfs.length });
+    });
+  }
+  const usedTargetPaths = /* @__PURE__ */ new Set();
+  const localApiProbeState = { unavailable: false };
+  const results = [];
+  for (let i = 0; i < workItems.length; i++) {
+    if ((_e = env.signal) == null ? void 0 : _e.aborted) break;
+    const item = workItems[i];
+    const label = item.reference.citationKey || item.reference.title || item.attachment.title || `PDF ${i + 1}`;
+    (_f = env.onProgress) == null ? void 0 : _f.call(env, i, workItems.length, label);
+    const inspected = await inspectSinglePdfAttachment({
+      app,
+      reference: item.reference,
+      attachment: item.attachment,
+      indexInReference: item.indexInReference,
+      totalInReference: item.totalInReference,
+      settings,
+      vaultIndex,
+      isDesktop,
+      vaultBasePath,
+      detectedBaseAttachmentPath,
+      binaryHttpGet: env.binaryHttpGet,
+      preferImmediateUrlCheck,
+      usedTargetPaths,
+      localApiProbeState
+    });
+    results.push(inspected);
+  }
+  (_g = env.onProgress) == null ? void 0 : _g.call(env, results.length, workItems.length, "Done");
+  return { results, vaultIndex };
+}
+async function ensureVaultFolderExists(app, folderPath) {
+  const cleaned = folderPath.replace(/^\/+|\/+$/g, "");
+  if (!cleaned) return;
+  const segments = cleaned.split("/").filter(Boolean);
+  let current = "";
+  for (const segment of segments) {
+    current = current ? `${current}/${segment}` : segment;
+    if (!await app.vault.adapter.exists(current)) {
+      await app.vault.adapter.mkdir(current);
+    }
+  }
+}
+async function writeBinaryToVault(app, targetPath, bytes) {
+  const safePath = vaultRelativePath(targetPath);
+  const folder = safePath.includes("/") ? safePath.slice(0, safePath.lastIndexOf("/")) : "";
+  if (folder) {
+    await ensureVaultFolderExists(app, folder);
+  }
+  const copyBuffer = new Uint8Array(bytes.byteLength);
+  copyBuffer.set(bytes);
+  const arrayBuffer = copyBuffer.buffer;
+  const existing = app.vault.getAbstractFileByPath(safePath);
+  if (existing instanceof import_obsidian3.TFile && typeof app.vault.modifyBinary === "function") {
+    await app.vault.modifyBinary(existing, arrayBuffer);
+    return existing;
+  }
+  if (!existing && typeof app.vault.createBinary === "function") {
+    return await app.vault.createBinary(safePath, arrayBuffer);
+  }
+  await app.vault.adapter.writeBinary(safePath, arrayBuffer);
+  const refreshed = app.vault.getAbstractFileByPath(safePath);
+  return refreshed instanceof import_obsidian3.TFile ? refreshed : null;
+}
+async function allocateNonCollidingVaultPath(app, desiredPath, vaultIndex) {
+  const base = desiredPath.replace(/\.pdf$/i, "");
+  let candidate = `${base}-zotero.pdf`;
+  let counter = 2;
+  while (findVaultFileAtPath(vaultIndex, candidate) || await app.vault.adapter.exists(candidate)) {
+    candidate = `${base}-zotero-${counter}.pdf`;
+    counter++;
+  }
+  return vaultRelativePath(candidate);
+}
+async function executePdfSyncPlan(app, items, vaultIndex, env = {}) {
+  var _a, _b, _c, _d;
+  const isDesktop = (_a = env.isDesktop) != null ? _a : import_obsidian3.Platform.isDesktop;
+  const summary = {
+    copied: 0,
+    overwritten: 0,
+    keptBoth: 0,
+    skipped: 0,
+    alreadyIdentical: 0,
+    linkedInVault: 0,
+    failed: 0,
+    errors: [],
+    results: items
+  };
+  const actionable = items.filter((item) => item.selectedAction !== "skip");
+  let completedActionable = 0;
+  for (const item of items) {
+    if ((_b = env.signal) == null ? void 0 : _b.aborted) break;
+    if (item.selectedAction === "skip") {
+      item.executionState = "skipped";
+      if (item.status === "identical" || item.status === "identical-elsewhere") {
+        summary.alreadyIdentical++;
+      } else if (item.status === "linked-in-vault") {
+        summary.linkedInVault++;
+      } else {
+        summary.skipped++;
+      }
+      continue;
+    }
+    (_c = env.onProgress) == null ? void 0 : _c.call(env, completedActionable, actionable.length, item.citeKey || item.attachmentTitle);
+    try {
+      let bytes = item.sourceBytes;
+      if (!bytes) {
+        if (item.sourceLocalPath) {
+          const fs = await loadNodeFs();
+          bytes = Uint8Array.from(await fs.promises.readFile(item.sourceLocalPath));
+        } else if (item.sourceUrl) {
+          const fetched = await fetchPdfFromRemoteUrl(item.sourceUrl, isDesktop, env.binaryHttpGet);
+          if (!fetched.ok || !fetched.bytes) {
+            throw new Error(fetched.reason || "Failed to download PDF.");
+          }
+          bytes = fetched.bytes;
+        } else {
+          throw new Error("No readable PDF source is available.");
+        }
+      }
+      if (!isValidPdfBuffer(bytes)) {
+        throw new Error("Source file does not contain a valid PDF header (%PDF-).");
+      }
+      const sha256 = item.sourceSha256 || await computeSha256Hex(bytes, isDesktop);
+      item.sourceSha256 = sha256;
+      item.sourceSize = bytes.byteLength;
+      if (item.deferredDownload && item.selectedAction === "copy") {
+        const sameSizeFiles = vaultIndex.bySize.get(bytes.byteLength) || [];
+        let duplicateVaultPath = "";
+        for (const candidateFile of sameSizeFiles) {
+          const vaultInfo = await getVaultFileHash(app, candidateFile, vaultIndex, isDesktop);
+          if (vaultInfo.sha256 === sha256) {
+            duplicateVaultPath = candidateFile.path;
+            break;
+          }
+        }
+        if (duplicateVaultPath) {
+          item.status = "identical-elsewhere";
+          item.matchReason = "content-hash";
+          item.existingVaultPath = duplicateVaultPath;
+          item.executionState = "skipped";
+          item.executionPath = duplicateVaultPath;
+          item.detail = `Downloaded PDF matches existing Vault file ${duplicateVaultPath} (SHA-256 ${shortHash(sha256)}). Skipped duplicate copy.`;
+          summary.alreadyIdentical++;
+          completedActionable++;
+          continue;
+        }
+      }
+      let destinationPath = item.targetPath;
+      let state = "copied";
+      if (item.selectedAction === "overwrite") {
+        destinationPath = item.status === "different-elsewhere" && item.existingVaultPath ? item.existingVaultPath : item.targetPath;
+        state = "overwritten";
+      } else if (item.selectedAction === "keep-both") {
+        const baseDesired = item.status === "different-elsewhere" && !findVaultFileAtPath(vaultIndex, item.targetPath) ? item.targetPath : await allocateNonCollidingVaultPath(app, item.targetPath, vaultIndex);
+        destinationPath = baseDesired;
+        state = "kept-both";
+      }
+      const writtenFile = await writeBinaryToVault(app, destinationPath, bytes);
+      if (writtenFile) {
+        registerFileInVaultIndex(vaultIndex, writtenFile, sha256, bytes.byteLength);
+      }
+      item.executionState = state;
+      item.executionPath = destinationPath;
+      item.existingVaultPath = destinationPath;
+      item.vaultSize = bytes.byteLength;
+      item.vaultSha256 = sha256;
+      item.status = "identical";
+      item.selectedAction = "skip";
+      item.executionMessage = state === "overwritten" ? `Overwrote ${destinationPath}` : state === "kept-both" ? `Saved copy to ${destinationPath}` : `Copied to ${destinationPath}`;
+      item.detail = `${item.executionMessage} (${formatByteSize(bytes.byteLength)}, SHA-256 ${shortHash(sha256)}).`;
+      if (state === "overwritten") summary.overwritten++;
+      else if (state === "kept-both") summary.keptBoth++;
+      else summary.copied++;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      item.executionState = "failed";
+      item.executionMessage = message;
+      summary.failed++;
+      summary.errors.push({
+        citeKey: item.citeKey,
+        targetPath: item.targetPath,
+        message
+      });
+    }
+    completedActionable++;
+  }
+  (_d = env.onProgress) == null ? void 0 : _d.call(env, completedActionable, actionable.length, "Done");
+  return summary;
+}
+
+// src/pdf-sync-modal.ts
+var import_obsidian4 = require("obsidian");
+function sourceKindLabel(kind) {
+  switch (kind) {
+    case "storage":
+      return "Zotero Storage";
+    case "linked-file":
+      return "Linked File";
+    case "linked-url":
+      return "Linked URL";
+    case "local-api":
+      return "Local API";
+  }
+}
+function statusMeta(status) {
+  switch (status) {
+    case "missing":
+      return { label: "Ready to Copy", tone: "missing" };
+    case "identical":
+      return { label: "Consistent", tone: "consistent" };
+    case "identical-elsewhere":
+      return { label: "In Vault (Other Path)", tone: "consistent" };
+    case "linked-in-vault":
+      return { label: "Linked in Vault", tone: "linked" };
+    case "different":
+      return { label: "Inconsistent", tone: "conflict" };
+    case "different-elsewhere":
+      return { label: "Name Conflict (Differs)", tone: "conflict" };
+    case "unresolved":
+      return { label: "Unresolved", tone: "error" };
+  }
+}
+function matchesTab(item, tab) {
+  if (tab === "all") return true;
+  if (tab === "missing") return item.status === "missing";
+  if (tab === "inconsistent") return item.status === "different" || item.status === "different-elsewhere";
+  if (tab === "consistent") {
+    return item.status === "identical" || item.status === "identical-elsewhere" || item.status === "linked-in-vault";
+  }
+  return item.status === "unresolved";
+}
+function availableActionsForItem(item) {
+  if (item.status === "missing") {
+    return [
+      { value: "copy", label: item.deferredDownload ? "Download & Copy" : "Copy to Vault" },
+      { value: "skip", label: "Skip" }
+    ];
+  }
+  if (item.status === "different") {
+    return [
+      { value: "skip", label: "Skip (Keep Vault)" },
+      { value: "overwrite", label: "Overwrite Vault" },
+      { value: "keep-both", label: "Keep Both" }
+    ];
+  }
+  if (item.status === "different-elsewhere") {
+    return [
+      { value: "skip", label: "Skip" },
+      { value: "keep-both", label: "Copy to Target Path" },
+      { value: "overwrite", label: "Overwrite Existing Path" }
+    ];
+  }
+  if (item.status === "identical-elsewhere") {
+    return [
+      { value: "skip", label: "Skip (Already in Vault)" },
+      { value: "copy", label: "Also Copy to Target" }
+    ];
+  }
+  if (item.status === "linked-in-vault" && item.existingVaultPath && item.existingVaultPath.toLowerCase() !== item.targetPath.toLowerCase()) {
+    return [
+      { value: "skip", label: "Skip (Linked in Vault)" },
+      { value: "copy", label: "Copy to Target Path" }
+    ];
+  }
+  return null;
+}
+var PdfSyncModal = class extends import_obsidian4.Modal {
+  constructor(app, plugin, options = {}) {
+    super(app);
+    this.results = [];
+    this.vaultIndex = null;
+    this.activeTab = "all";
+    this.searchQuery = "";
+    this.busy = false;
+    this.cancelSignal = { aborted: false };
+    this.isClosed = false;
+    this.progressEl = null;
+    this.progressTextEl = null;
+    this.summaryEl = null;
+    this.controlsEl = null;
+    this.listEl = null;
+    this.applyBtnEl = null;
+    this.recheckBtnEl = null;
+    this.plugin = plugin;
+    this.options = options;
+  }
+  onOpen() {
+    this.isClosed = false;
+    this.modalEl.addClass("zotero-pdf-sync-modal");
+    this.renderShell();
+    this.plugin.runTask(this.runInspection());
+  }
+  onClose() {
+    this.isClosed = true;
+    this.cancelSignal.aborted = true;
+    this.contentEl.empty();
+  }
+  renderShell() {
+    const { contentEl } = this;
+    contentEl.empty();
+    const header = contentEl.createDiv({ cls: "zotero-pdf-sync-header" });
+    const titleRow = header.createDiv({ cls: "zotero-pdf-sync-title-row" });
+    (0, import_obsidian4.setIcon)(titleRow.createSpan({ cls: "zotero-pdf-sync-icon" }), "file-text");
+    titleRow.createEl("h2", { text: "Zotero PDF Sync & Consistency Check" });
+    const folderLabel = (this.plugin.settings.pdfCopyFolder || "").trim() || "(Vault root)";
+    const formatLabel = (this.plugin.settings.pdfFileNameFormat || "{{citeKey}}").trim() || "{{citeKey}}";
+    const scopeLabel = this.options.scopeLabel || (this.options.references ? `${this.options.references.length} ${this.options.references.length === 1 ? "reference" : "references"}` : "Entire Zotero Library");
+    header.createDiv({
+      cls: "zotero-pdf-sync-subtitle",
+      text: `Scope: ${scopeLabel} \xB7 Target folder: ${folderLabel} \xB7 Filename: ${formatLabel}.pdf`
+    });
+    this.progressEl = contentEl.createDiv({ cls: "zotero-pdf-sync-progress" });
+    this.progressTextEl = this.progressEl.createSpan({ text: "Preparing PDF check\u2026" });
+    const cancelBtn = this.progressEl.createEl("button", { text: "Cancel", attr: { type: "button" } });
+    cancelBtn.addEventListener("click", () => {
+      this.cancelSignal.aborted = true;
+    });
+    this.summaryEl = contentEl.createDiv({ cls: "zotero-pdf-sync-summary" });
+    this.controlsEl = contentEl.createDiv({ cls: "zotero-pdf-sync-controls" });
+    this.listEl = contentEl.createDiv({ cls: "zotero-pdf-sync-list" });
+    const footer = contentEl.createDiv({ cls: "zotero-pdf-sync-footer" });
+    const leftFooter = footer.createDiv({ cls: "zotero-pdf-sync-footer-left" });
+    this.recheckBtnEl = leftFooter.createEl("button", { text: "Re-check", attr: { type: "button" } });
+    this.recheckBtnEl.addEventListener("click", () => {
+      if (!this.busy) {
+        this.plugin.runTask(this.runInspection());
+      }
+    });
+    const rightFooter = footer.createDiv({ cls: "zotero-pdf-sync-footer-right" });
+    const closeBtn = rightFooter.createEl("button", { text: "Close", attr: { type: "button" } });
+    closeBtn.addEventListener("click", () => this.close());
+    this.applyBtnEl = rightFooter.createEl("button", {
+      text: "Copy / Sync (0)",
+      cls: "mod-cta",
+      attr: { type: "button" }
+    });
+    this.applyBtnEl.disabled = true;
+    this.applyBtnEl.addEventListener("click", () => {
+      if (!this.busy) {
+        this.plugin.runTask(this.runExecution());
+      }
+    });
+  }
+  setBusy(busy, message = "") {
+    this.busy = busy;
+    if (this.progressEl) {
+      this.progressEl.hidden = !busy;
+    }
+    if (this.progressTextEl && message) {
+      this.progressTextEl.setText(message);
+    }
+    if (this.recheckBtnEl) {
+      this.recheckBtnEl.disabled = busy;
+    }
+    this.updateApplyButton();
+  }
+  countPendingActions() {
+    return this.results.filter((item) => item.selectedAction !== "skip").length;
+  }
+  updateApplyButton() {
+    if (!this.applyBtnEl) return;
+    const count = this.countPendingActions();
+    this.applyBtnEl.setText(count > 0 ? `Copy / Sync (${count})` : "Nothing to Copy");
+    this.applyBtnEl.disabled = this.busy || count === 0;
+  }
+  async runInspection() {
+    this.cancelSignal = { aborted: false };
+    this.setBusy(true, "Loading Zotero library\u2026");
+    try {
+      let references = this.options.references;
+      if (!references) {
+        const data = await this.plugin.loadBibData(false);
+        if (!data) {
+          if (!this.isClosed) {
+            this.results = [];
+            this.setBusy(false);
+            this.renderResults();
+          }
+          return;
+        }
+        references = data.items;
+      }
+      const { results, vaultIndex } = await inspectPdfAttachmentsForReferences(
+        this.app,
+        references,
+        this.plugin.settings,
+        {
+          signal: this.cancelSignal,
+          onProgress: (completed, total, label) => {
+            if (this.isClosed) return;
+            this.setBusy(true, `Checking PDF attachments (${completed}/${total}): ${label}`);
+          }
+        }
+      );
+      if (this.isClosed) return;
+      this.results = results;
+      this.vaultIndex = vaultIndex;
+      this.setBusy(false);
+      this.renderResults();
+    } catch (error) {
+      if (!this.isClosed) {
+        this.setBusy(false);
+        const detail = error instanceof Error ? error.message : String(error);
+        new import_obsidian4.Notice(`PDF check failed: ${detail}`);
+      }
+    }
+  }
+  async runExecution() {
+    if (!this.vaultIndex) return;
+    const pendingCount = this.countPendingActions();
+    if (pendingCount === 0) return;
+    this.cancelSignal = { aborted: false };
+    this.setBusy(true, `Copying PDF attachments (0/${pendingCount})\u2026`);
+    try {
+      const summary = await executePdfSyncPlan(
+        this.app,
+        this.results,
+        this.vaultIndex,
+        {
+          signal: this.cancelSignal,
+          onProgress: (completed, total, label) => {
+            if (this.isClosed) return;
+            this.setBusy(true, `Copying PDF attachments (${completed}/${total}): ${label}`);
+          }
+        }
+      );
+      if (this.isClosed) return;
+      this.setBusy(false);
+      this.renderResults();
+      const parts = [];
+      if (summary.copied > 0) parts.push(`${summary.copied} copied`);
+      if (summary.overwritten > 0) parts.push(`${summary.overwritten} overwritten`);
+      if (summary.keptBoth > 0) parts.push(`${summary.keptBoth} saved as new copy`);
+      if (summary.alreadyIdentical > 0) parts.push(`${summary.alreadyIdentical} already consistent`);
+      if (summary.linkedInVault > 0) parts.push(`${summary.linkedInVault} linked in vault`);
+      if (summary.failed > 0) parts.push(`${summary.failed} failed`);
+      new import_obsidian4.Notice(`PDF Sync complete: ${parts.join(", ") || "no changes"}.`);
+      await this.plugin.refreshLibraryViews();
+    } catch (error) {
+      if (!this.isClosed) {
+        this.setBusy(false);
+        const detail = error instanceof Error ? error.message : String(error);
+        new import_obsidian4.Notice(`PDF copy failed: ${detail}`);
+      }
+    }
+  }
+  setAllConflictsAction(action) {
+    for (const item of this.results) {
+      if (item.status === "different" || item.status === "different-elsewhere") {
+        item.selectedAction = action;
+      }
+    }
+    this.renderResults();
+  }
+  renderResults() {
+    this.renderSummary();
+    this.renderControls();
+    this.renderList();
+    this.updateApplyButton();
+  }
+  renderSummary() {
+    if (!this.summaryEl) return;
+    this.summaryEl.empty();
+    const counts = {
+      missing: this.results.filter((r) => r.status === "missing").length,
+      inconsistent: this.results.filter((r) => r.status === "different" || r.status === "different-elsewhere").length,
+      consistent: this.results.filter(
+        (r) => r.status === "identical" || r.status === "identical-elsewhere" || r.status === "linked-in-vault"
+      ).length,
+      unresolved: this.results.filter((r) => r.status === "unresolved").length
+    };
+    const cards = [
+      { tab: "missing", label: "Ready to Copy", count: counts.missing, tone: "missing" },
+      { tab: "inconsistent", label: "Inconsistent", count: counts.inconsistent, tone: "conflict" },
+      { tab: "consistent", label: "In Vault & Consistent", count: counts.consistent, tone: "consistent" },
+      { tab: "unresolved", label: "Unresolved", count: counts.unresolved, tone: "error" }
+    ];
+    for (const card of cards) {
+      const el = this.summaryEl.createEl("button", {
+        cls: `zotero-pdf-sync-stat is-${card.tone}${this.activeTab === card.tab ? " is-active" : ""}`,
+        attr: { type: "button" }
+      });
+      el.createDiv({ cls: "zotero-pdf-sync-stat-value", text: String(card.count) });
+      el.createDiv({ cls: "zotero-pdf-sync-stat-label", text: card.label });
+      el.addEventListener("click", () => {
+        this.activeTab = this.activeTab === card.tab ? "all" : card.tab;
+        this.renderResults();
+      });
+    }
+  }
+  renderControls() {
+    if (!this.controlsEl) return;
+    this.controlsEl.empty();
+    const tabsWrap = this.controlsEl.createDiv({ cls: "zotero-pdf-sync-tabs" });
+    const tabs = [
+      { id: "all", label: `All (${this.results.length})` },
+      { id: "missing", label: "Missing" },
+      { id: "inconsistent", label: "Inconsistent" },
+      { id: "consistent", label: "Consistent" },
+      { id: "unresolved", label: "Unresolved" }
+    ];
+    for (const tab of tabs) {
+      const btn = tabsWrap.createEl("button", {
+        cls: `zotero-pdf-sync-tab${this.activeTab === tab.id ? " is-active" : ""}`,
+        text: tab.label,
+        attr: { type: "button" }
+      });
+      btn.addEventListener("click", () => {
+        this.activeTab = tab.id;
+        this.renderResults();
+      });
+    }
+    const searchInput = this.controlsEl.createEl("input", {
+      cls: "zotero-pdf-sync-search",
+      type: "search",
+      placeholder: "Filter by cite key, title, path\u2026",
+      attr: { "aria-label": "Filter PDF check results" }
+    });
+    searchInput.value = this.searchQuery;
+    searchInput.addEventListener("input", () => {
+      this.searchQuery = searchInput.value;
+      this.renderList();
+    });
+    const hasConflicts = this.results.some((r) => r.status === "different" || r.status === "different-elsewhere");
+    if (hasConflicts) {
+      const bulkWrap = this.controlsEl.createDiv({ cls: "zotero-pdf-sync-bulk" });
+      bulkWrap.createSpan({ cls: "zotero-pdf-sync-bulk-label", text: "Inconsistent PDFs:" });
+      const bulkActions = [
+        { label: "Skip All", action: "skip" },
+        { label: "Overwrite All", action: "overwrite" },
+        { label: "Keep Both", action: "keep-both" }
+      ];
+      for (const entry of bulkActions) {
+        const btn = bulkWrap.createEl("button", { text: entry.label, attr: { type: "button" } });
+        btn.addEventListener("click", () => this.setAllConflictsAction(entry.action));
+      }
+    }
+  }
+  renderList() {
+    if (!this.listEl) return;
+    this.listEl.empty();
+    if (this.results.length === 0) {
+      this.listEl.createDiv({
+        cls: "zotero-pdf-sync-empty",
+        text: "No PDF attachments were found for the selected Zotero reference(s)."
+      });
+      return;
+    }
+    const q = this.searchQuery.trim().toLowerCase();
+    const visible = this.results.filter((item) => {
+      if (!matchesTab(item, this.activeTab)) return false;
+      if (!q) return true;
+      const haystack = `${item.citeKey} ${item.title} ${item.attachmentTitle} ${item.targetPath} ${item.existingVaultPath || ""} ${item.sourceDisplay}`.toLowerCase();
+      return haystack.includes(q);
+    });
+    if (visible.length === 0) {
+      this.listEl.createDiv({
+        cls: "zotero-pdf-sync-empty",
+        text: "No PDF attachments match the current filter."
+      });
+      return;
+    }
+    for (const item of visible) {
+      const row = this.listEl.createDiv({ cls: `zotero-pdf-sync-item is-${statusMeta(item.status).tone}` });
+      const mainCol = row.createDiv({ cls: "zotero-pdf-sync-item-main" });
+      const topLine = mainCol.createDiv({ cls: "zotero-pdf-sync-item-top" });
+      topLine.createSpan({ cls: "zotero-pdf-sync-citekey", text: item.citeKey || "(No CiteKey)" });
+      topLine.createSpan({ cls: "zotero-pdf-sync-title", text: item.title });
+      const badges = topLine.createDiv({ cls: "zotero-pdf-sync-badges" });
+      badges.createSpan({ cls: "zotero-pdf-sync-source-badge", text: sourceKindLabel(item.sourceKind) });
+      const meta = statusMeta(item.status);
+      badges.createSpan({ cls: `zotero-pdf-sync-status-badge is-${meta.tone}`, text: meta.label });
+      const pathsBlock = mainCol.createDiv({ cls: "zotero-pdf-sync-paths" });
+      const zoteroMetaParts = [
+        item.sourceSize !== void 0 ? formatByteSize(item.sourceSize) : "",
+        item.sourceMtimeMs ? formatShortTimestamp(item.sourceMtimeMs) : "",
+        item.sourceSha256 ? `sha256:${shortHash(item.sourceSha256)}` : ""
+      ].filter(Boolean);
+      const zoteroLine = pathsBlock.createDiv({ cls: "zotero-pdf-sync-path-line" });
+      zoteroLine.createSpan({ cls: "zotero-pdf-sync-path-label", text: "Zotero:" });
+      zoteroLine.createSpan({ cls: "zotero-pdf-sync-path-value", text: item.sourceDisplay || "\u2014" });
+      if (zoteroMetaParts.length > 0) {
+        zoteroLine.createSpan({ cls: "zotero-pdf-sync-path-meta", text: `(${zoteroMetaParts.join(" \xB7 ")})` });
+      }
+      const vaultPathDisplay = item.existingVaultPath || item.targetPath;
+      const vaultMetaParts = [
+        item.vaultSize !== void 0 ? formatByteSize(item.vaultSize) : "",
+        item.vaultMtimeMs ? formatShortTimestamp(item.vaultMtimeMs) : "",
+        item.vaultSha256 ? `sha256:${shortHash(item.vaultSha256)}` : ""
+      ].filter(Boolean);
+      if (item.status === "different" || item.status === "different-elsewhere") {
+        if (item.newerSide === "zotero") vaultMetaParts.push("Zotero is newer");
+        else if (item.newerSide === "vault") vaultMetaParts.push("Vault is newer");
+      }
+      const vaultLine = pathsBlock.createDiv({ cls: "zotero-pdf-sync-path-line" });
+      vaultLine.createSpan({
+        cls: "zotero-pdf-sync-path-label",
+        text: item.existingVaultPath ? "Vault:" : "Target:"
+      });
+      vaultLine.createSpan({ cls: "zotero-pdf-sync-path-value", text: vaultPathDisplay });
+      if (vaultMetaParts.length > 0) {
+        vaultLine.createSpan({ cls: "zotero-pdf-sync-path-meta", text: `(${vaultMetaParts.join(" \xB7 ")})` });
+      }
+      mainCol.createDiv({ cls: "zotero-pdf-sync-detail", text: item.detail });
+      if (item.resolutionHint) {
+        mainCol.createDiv({ cls: "zotero-pdf-sync-hint", text: `Tip: ${item.resolutionHint}` });
+      }
+      if (item.executionState === "failed" && item.executionMessage) {
+        mainCol.createDiv({ cls: "zotero-pdf-sync-error", text: `Error: ${item.executionMessage}` });
+      }
+      const actionCol = row.createDiv({ cls: "zotero-pdf-sync-item-action" });
+      const options = availableActionsForItem(item);
+      if (options) {
+        const select = actionCol.createEl("select", {
+          attr: { "aria-label": `Action for ${item.citeKey || item.attachmentTitle}` }
+        });
+        for (const opt of options) {
+          select.createEl("option", { text: opt.label, attr: { value: opt.value } });
+        }
+        select.value = item.selectedAction;
+        select.addEventListener("change", () => {
+          item.selectedAction = select.value;
+          this.updateApplyButton();
+        });
+      } else {
+        const readonlyText = item.executionState === "copied" ? "Copied" : item.executionState === "overwritten" ? "Overwritten" : item.executionState === "kept-both" ? "Saved Copy" : item.status === "unresolved" ? "Unavailable" : "Up to date";
+        actionCol.createSpan({ cls: "zotero-pdf-sync-readonly-action", text: readonlyText });
+      }
+    }
+  }
+};
+
 // src/main.ts
 var import_color_classifier = __toESM(require_color_classifier());
-var import_obsidian5 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 
 // node_modules/turndown/lib/turndown.browser.es.js
 function extend(destination) {
@@ -3743,7 +5683,7 @@ TurndownService.prototype = {
       );
     }
     if (input === "") return "";
-    var output = process.call(this, new RootNode(input, this.options));
+    var output = process2.call(this, new RootNode(input, this.options));
     return postProcess.call(this, output);
   },
   /**
@@ -3810,7 +5750,7 @@ TurndownService.prototype = {
     }, string);
   }
 };
-function process(parentNode) {
+function process2(parentNode) {
   var self = this;
   return reduce.call(parentNode.childNodes, function(output, node) {
     node = new Node(node, self.options);
@@ -3834,7 +5774,7 @@ function postProcess(output) {
 }
 function replacementForNode(node) {
   var rule = this.rules.forNode(node);
-  var content = process.call(this, node);
+  var content = process2.call(this, node);
   var whitespace = node.flankingWhitespace;
   if (whitespace.leading || whitespace.trailing) content = content.trim();
   return whitespace.leading + rule.replacement(content, node, this.options) + whitespace.trailing;
@@ -3852,8 +5792,8 @@ function canConvert(input) {
 var turndown_browser_es_default = TurndownService;
 
 // src/modal.ts
-var import_obsidian3 = require("obsidian");
-var ReferenceSuggestModal = class extends import_obsidian3.FuzzySuggestModal {
+var import_obsidian5 = require("obsidian");
+var ReferenceSuggestModal = class extends import_obsidian5.FuzzySuggestModal {
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
@@ -3895,7 +5835,7 @@ ${entry.citationKey}` };
     if (last) await openSelectedNote(this.app, last, this.plugin.settings.exportTitle, this.plugin.settings.exportPath);
   }
 };
-var UpdateLibraryModal = class extends import_obsidian3.Modal {
+var UpdateLibraryModal = class extends import_obsidian5.Modal {
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
@@ -3908,7 +5848,7 @@ var UpdateLibraryModal = class extends import_obsidian3.Modal {
       const data = await this.plugin.loadBibData();
       if (!data) return;
       const entries = await this.plugin.updateLibraryEntries(data);
-      new import_obsidian3.Notice(`Updated ${entries.length} entries`);
+      new import_obsidian5.Notice(`Updated ${entries.length} entries`);
     } finally {
       this.close();
     }
@@ -3916,7 +5856,7 @@ var UpdateLibraryModal = class extends import_obsidian3.Modal {
 };
 
 // src/settings.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 var TRANSFORMATION_KEYS = [
   "keyH1",
   "keyH2",
@@ -3929,15 +5869,89 @@ var TRANSFORMATION_KEYS = [
   "keyTask",
   "keyKeyword"
 ];
-var SettingTab = class extends import_obsidian4.PluginSettingTab {
+var COLOR_RULE_KEYS = [
+  "colourYellowText",
+  "colourRedText",
+  "colourGreenText",
+  "colourBlueText",
+  "colourPurpleText",
+  "colourOrangeText",
+  "colourCyanText",
+  "colourMagentaText",
+  "colourGrayText",
+  "colourBlackText",
+  "colourWhiteText",
+  "colourCustomHexText"
+];
+var HIGHLIGHT_STYLE_KEYS = [
+  "isHighlightQuote",
+  "isHighlightBold",
+  "isHighlightItalic",
+  "isHighlightHighlighted",
+  "isHighlightColoured",
+  "isHighlightBullet",
+  "isHighlightBlockquote"
+];
+var COMMENT_STYLE_KEYS = [
+  "isCommentQuote",
+  "isCommentBold",
+  "isCommentItalic",
+  "isCommentHighlighted",
+  "isCommentColoured",
+  "isCommentBullet",
+  "isCommentBlockquote"
+];
+var TAG_STYLE_KEYS = [
+  "isTagHash",
+  "isTagQuote",
+  "isTagBold",
+  "isTagItalic",
+  "isTagHighlighted",
+  "isTagColoured",
+  "isTagBullet",
+  "isTagBlockquote"
+];
+var MCP_TOOL_NAMES = [
+  "get_library_overview",
+  "list_collections_and_tags",
+  "search_references",
+  "get_reference_detail",
+  "get_literature_note",
+  "search_literature_notes"
+];
+var SettingTab = class extends import_obsidian6.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
   }
+  getControlValue(key) {
+    if (key === "templateContent") {
+      const builtIn = getBuiltInTemplateContent(this.plugin.settings.templateType);
+      if (builtIn !== null) return builtIn;
+    }
+    return super.getControlValue(key);
+  }
   // Native controls persist existing keys; changing the source also refreshes field discovery and watchers.
   async setControlValue(key, value) {
+    if (key === "templateType" && typeof value === "string") {
+      const builtIn = getBuiltInTemplateContent(value);
+      if (builtIn !== null) {
+        this.plugin.settings.templateContent = builtIn;
+      }
+      await super.setControlValue(key, value);
+      this.update();
+      return;
+    }
+    if (key === "templateContent" && typeof value === "string") {
+      const builtIn = getBuiltInTemplateContent(this.plugin.settings.templateType);
+      if (builtIn !== null && value !== builtIn) {
+        this.plugin.settings.templateType = "Custom";
+      }
+      await super.setControlValue(key, value);
+      return;
+    }
     await super.setControlValue(key, value);
-    if (key === "bibPath" || key === "dataSource" || key === "zoteroDataDir" || key === "zoteroLocalApiUrl") {
+    if (key === "bibPath" || key === "dataSource" || key === "zoteroDataDir" || key === "zoteroLocalApiUrl" || key === "zoteroLinkedAttachmentBaseDir") {
       if (typeof this.plugin.syncExternalSourceWatcher === "function") {
         await this.plugin.syncExternalSourceWatcher();
       }
@@ -3971,20 +5985,25 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
   async copyTextToClipboard(text2, successMessage) {
     try {
       await navigator.clipboard.writeText(text2);
-      new import_obsidian4.Notice(successMessage);
+      new import_obsidian6.Notice(successMessage);
     } catch (e) {
-      new import_obsidian4.Notice("Failed to copy to clipboard. You can copy the snippet directly from the settings box.");
+      new import_obsidian6.Notice("Failed to copy to clipboard. You can copy the snippet directly from the settings box.");
     }
+  }
+  countActiveFlags(keys) {
+    return keys.reduce((count, key) => count + (this.plugin.settings[key] ? 1 : 0), 0);
   }
   getSettingDefinitions() {
     return [
       {
         type: "group",
-        heading: "Import Library",
+        heading: "Data Source & Sync",
+        cls: "zotero-settings-section",
         items: [
           {
             name: "Data Source",
-            desc: "Choose how Zotero Lib View reads your library: Better BibTeX JSON file in your vault (works on desktop & mobile), direct Zotero SQLite database (desktop, works offline without Zotero running), or Zotero 7+ built-in Local API (desktop, live HTTP without SQLite locking).",
+            desc: "Choose how Zotero Lib View reads your library: Better BibTeX JSON file (desktop & mobile), direct Zotero SQLite database (desktop, offline), or Zotero 7+ Local API (desktop, live HTTP).",
+            aliases: ["import library", "sqlite", "local api", "better bibtex", "json"],
             control: {
               type: "dropdown",
               key: "dataSource",
@@ -4008,7 +6027,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Zotero Data Directory or SQLite Path",
-            desc: "Desktop only. Path to your Zotero data directory (e.g. ~/Zotero) or directly to zotero.sqlite. Leave blank to auto-detect ~/Zotero. The plugin copies zotero.sqlite (and WAL sidecars) to a temporary location before reading so Zotero is never locked or modified.",
+            desc: "Desktop only. Path to your Zotero data directory (e.g. ~/Zotero) or directly to zotero.sqlite. Leave blank to auto-detect ~/Zotero. Reads from a temporary snapshot so Zotero is never locked.",
             visible: () => this.plugin.settings.dataSource === "zotero-sqlite",
             control: {
               type: "text",
@@ -4018,7 +6037,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Zotero Local API URL",
-            desc: "Desktop only. Base URL for Zotero 7+ Local API (default: http://127.0.0.1:23119). Requires Zotero to be running with Settings -> Advanced -> 'Allow other applications on this computer to communicate with Zotero' enabled.",
+            desc: "Desktop only. Base URL for Zotero 7+ Local API (default: http://127.0.0.1:23119). Requires Zotero running with Settings \u2192 Advanced \u2192 'Allow other applications on this computer to communicate with Zotero'.",
             visible: () => this.plugin.settings.dataSource === "zotero-local-api",
             control: {
               type: "text",
@@ -4035,6 +6054,19 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             }
           },
           {
+            name: "Update Existing/All Notes",
+            desc: "Choose whether Update Library only refreshes existing Obsidian notes or also creates new notes for references missing from the vault.",
+            aliases: ["update library", "sync notes"],
+            control: {
+              type: "dropdown",
+              key: "updateLibrary",
+              options: {
+                "Only update existing notes": "Only existing notes",
+                "Create new notes when missing": "Create new notes when missing"
+              }
+            }
+          },
+          {
             name: "Verify Data Source",
             desc: "Test reading your library from the currently selected data source and refresh the Library View.",
             render: (setting) => {
@@ -4047,85 +6079,22 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       },
       {
         type: "group",
-        heading: "AI Agent Integration",
-        items: [
-          {
-            name: "Library Table File",
-            desc: "Relative path inside your vault for the exported Markdown library table (matches the current Library View columns and sort order, ready for AI agents to read). Leave blank to save as 'Zotero Library Table.md' inside your Export Path.",
-            control: {
-              type: "text",
-              key: "libraryTablePath",
-              placeholder: "Zotero Library Table.md"
-            }
-          },
-          {
-            name: "Auto Export Library Table",
-            desc: "Automatically regenerate the Markdown library table whenever your Better BibTeX JSON, literature notes, or Library View sort order changes.",
-            control: {
-              type: "toggle",
-              key: "autoExportLibraryTable"
-            }
-          },
-          {
-            name: "MCP Server (stdio / Node CLI)",
-            desc: "Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library and Obsidian literature notes using your configured Data Source.",
-            render: (setting) => {
-              const serverPath = this.resolveMcpServerScriptPath();
-              const mcpConfigJson = JSON.stringify(
-                {
-                  mcpServers: {
-                    "zotero-lib-view": {
-                      command: "node",
-                      args: [serverPath]
-                    }
-                  }
-                },
-                null,
-                2
-              );
-              const claudeCliCommand = `claude mcp add zotero-lib-view -- node "${serverPath}"`;
-              setting.settingEl.addClass("zotero-mcp-setting-item");
-              setting.addButton((button) => button.setButtonText("Copy MCP JSON").setCta().onClick(() => {
-                void this.copyTextToClipboard(mcpConfigJson, "Copied MCP server JSON configuration to clipboard.");
-              }));
-              setting.addButton((button) => button.setButtonText("Copy Claude Code CLI").onClick(() => {
-                void this.copyTextToClipboard(claudeCliCommand, "Copied Claude Code CLI command to clipboard.");
-              }));
-              const previewEl = setting.settingEl.createEl("pre", { cls: "zotero-mcp-config-preview" });
-              previewEl.createEl("code", { text: mcpConfigJson });
-              const metaEl = setting.settingEl.createDiv({ cls: "zotero-mcp-meta" });
-              metaEl.createSpan({ cls: "zotero-mcp-meta-label", text: "Tools: " });
-              metaEl.createSpan({
-                text: "get_library_overview, list_collections_and_tags, search_references, get_reference_detail, get_literature_note, search_literature_notes"
-              });
-              metaEl.createEl("br");
-              metaEl.createSpan({ cls: "zotero-mcp-meta-label", text: "Optional CLI flags: " });
-              metaEl.createSpan({
-                text: "--vault, --source, --bib, --zotero-dir, --local-api-url, --export-path, --export-title"
-              });
-            }
-          }
-        ]
-      },
-      this.libraryColumnsDefinition(),
-      {
-        type: "group",
-        heading: "Export Notes",
-        cls: "zotero-settings-export",
+        heading: "Literature Notes & Templates",
+        cls: "zotero-settings-section zotero-settings-export",
         items: [
           {
             name: "Export Path",
-            desc: "Relative path to the folder inside your vault where notes will be exported.",
+            desc: "Relative path to the folder inside your vault where literature notes will be exported.",
             control: {
               type: "folder",
               key: "exportPath",
-              placeholder: "Example: folder1/folder2",
+              placeholder: "Example: References",
               includeRoot: true
             }
           },
           {
             name: "Note Title",
-            desc: "Format for exported note titles. Supported placeholders: {{citeKey}}, {{title}}, {{author}}, {{authorInitials}}, {{authorFullName}}, {{year}}.",
+            desc: "Filename format for exported notes. Supported placeholders: {{citeKey}}, {{title}}, {{author}}, {{authorInitials}}, {{authorFullName}}, {{year}}.",
             control: {
               type: "text",
               key: "exportTitle",
@@ -4134,641 +6103,69 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
           },
           {
             name: "Select Template",
-            desc: "Select one of the default templates or provide a custom one.",
+            desc: "Choose a built-in template preset to load into the editor below, or customize it directly.",
             control: {
               type: "dropdown",
               key: "templateType",
-              options: { "Plain": "Plain", "Admonition": "Admonition", "Custom": "Custom Template" }
+              options: {
+                "Plain": "Plain",
+                "Admonition": "Admonition",
+                "Properties": "Properties (YAML Frontmatter)",
+                "Custom": "Custom Template"
+              }
             }
           },
           {
-            name: "Custom Template",
-            visible: () => this.plugin.settings.templateType === "Custom",
+            name: "Template Content",
+            desc: "Editable Markdown template used when creating or updating literature notes. Editing a built-in preset automatically saves it as a Custom Template.",
+            aliases: ["custom template", "note template"],
             control: {
               type: "textarea",
               key: "templateContent",
               rows: 10
             }
           },
-          {
-            name: "Missing Fields",
-            desc: "Choose how template placeholders are handled when a field is missing from an entry.",
-            control: {
-              type: "dropdown",
-              key: "missingfield",
-              options: { "Leave placeholder": "Leave placeholder", "Remove (entire row)": "Remove (entire row)", "Replace with custom text": "Replace with custom text" }
-            }
-          },
-          {
-            name: "Missing Field Replacement",
-            visible: () => this.plugin.settings.missingfield === "Replace with custom text",
-            control: {
-              type: "text",
-              key: "missingfieldreplacement",
-              placeholder: "NA"
-            }
-          },
-          {
-            name: "Multiple Entries Divider",
-            desc: "Character or expression separating multiple values in the same field (e.g. authors, editors, tags, collections).",
-            control: {
-              type: "text",
-              key: "multipleFieldsDivider",
-              placeholder: ";"
-            }
-          },
-          {
-            name: "Format Names",
-            desc: "Format for exported author and editor names. Supported placeholders: {{firstName}}, {{lastName}}, {{firstNameInitials}}.",
-            control: {
-              type: "text",
-              key: "nameFormat",
-              placeholder: "{{lastName}}, {{firstName}}"
-            }
-          },
-          {
-            name: "Save Manual Edits",
-            desc: "Choose whether updating an existing note preserves the entire note, preserves only a selected section, or overwrites the entire note.",
-            control: {
-              type: "dropdown",
-              key: "saveManualEdits",
-              options: { "Save Entire Note": "Save Entire Note", "Select Section": "Select Section", "Overwrite Entire Note": "Overwrite Entire Note" }
-            }
-          },
-          {
-            name: "Start - Save Manual Edits",
-            desc: "Marker string (e.g. '## Notes') where the preserved section starts. Leave blank to start at the beginning of the note.",
-            visible: () => this.plugin.settings.saveManualEdits == "Select Section",
-            control: {
-              type: "text",
-              key: "saveManualEditsStart"
-            }
-          },
-          {
-            name: "End - Save Manual Edits",
-            desc: "Marker string (e.g. '## Notes') where the preserved section ends. Leave blank to continue until the end of the note.",
-            visible: () => this.plugin.settings.saveManualEdits == "Select Section",
-            control: {
-              type: "text",
-              key: "saveManualEditsEnd"
-            }
-          }
+          this.noteFormattingPage()
         ]
       },
       {
         type: "group",
-        heading: "Update Library",
+        heading: "Attachments",
+        cls: "zotero-settings-section",
         items: [
-          {
-            name: "Update Existing/All Notes",
-            desc: "Choose whether to create new notes that exist in Zotero but are missing from Obsidian when running the Update Library command.",
-            control: {
-              type: "dropdown",
-              key: "updateLibrary",
-              options: { "Only update existing notes": "Only existing notes", "Create new notes when missing": "Create new notes when missing" }
-            }
-          }
+          this.pdfAttachmentsPage(),
+          this.extractedImagesPage()
         ]
       },
       {
         type: "group",
-        heading: "In-text Citations",
-        cls: "zotero-settings-compact-textareas",
+        heading: "PDF Annotations & Formatting",
+        cls: "zotero-settings-section",
         items: [
-          {
-            name: "End of Highlight Citation Format",
-            desc: "Style of the reference added next to highlights and figures extracted from the PDF (Zotero sources only).",
-            control: {
-              type: "dropdown",
-              key: "highlightCitationsFormat",
-              options: { "Author, year, page number": "Author, year, page number", "Only page number": "Only page number", "Pandoc": "Pandoc", "Empty": "Empty" }
-            }
-          },
-          {
-            name: "Create Link to the Highlight Page in the PDF",
-            desc: "Add a link at the end of extracted highlights or figures pointing back to the PDF page in the Zotero reader.",
-            control: {
-              type: "toggle",
-              key: "highlightCitationsLink"
-            }
-          },
-          {
-            name: "Highlight, Comment, and Tag Format",
-            desc: "Placeholders include {{highlight}}, {{comment}}, and {{tag}}.",
-            control: {
-              type: "textarea",
-              key: "highlightExportTemplate",
-              rows: 2,
-              placeholder: "{{highlight}} {{comment}} {{tag}}"
-            }
-          }
+          this.citationsLayoutPage(),
+          this.annotationStylesPage(),
+          this.commentTransformationsPage(),
+          this.highlightColorsPage()
         ]
       },
       {
         type: "group",
-        heading: "Highlights",
-        cls: "zotero-settings-compact-textareas",
+        heading: "Library View & AI Integration",
+        cls: "zotero-settings-section",
         items: [
-          {
-            name: "Double Spaced",
-            desc: "Add an empty line between extracted highlights.",
-            control: {
-              type: "toggle",
-              key: "isDoubleSpaced"
-            }
-          },
-          {
-            name: "Quotation Marks",
-            control: {
-              type: "toggle",
-              key: "isHighlightQuote"
-            }
-          },
-          {
-            name: "Bold",
-            control: {
-              type: "toggle",
-              key: "isHighlightBold"
-            }
-          },
-          {
-            name: "Italic",
-            control: {
-              type: "toggle",
-              key: "isHighlightItalic"
-            }
-          },
-          {
-            name: "Highlighted (Markdown)",
-            control: {
-              type: "toggle",
-              key: "isHighlightHighlighted"
-            }
-          },
-          {
-            name: "Highlighted (Original Color)",
-            control: {
-              type: "toggle",
-              key: "isHighlightColoured"
-            }
-          },
-          {
-            name: "Bullet Points",
-            control: {
-              type: "toggle",
-              key: "isHighlightBullet"
-            }
-          },
-          {
-            name: "Blockquote",
-            control: {
-              type: "toggle",
-              key: "isHighlightBlockquote"
-            }
-          },
-          {
-            name: "Custom Text Before Highlights",
-            control: {
-              type: "textarea",
-              key: "highlightCustomTextBefore",
-              rows: 2,
-              placeholder: "Optional prefix"
-            }
-          },
-          {
-            name: "Custom Text After Highlights",
-            control: {
-              type: "textarea",
-              key: "highlightCustomTextAfter",
-              rows: 2,
-              placeholder: "Optional suffix"
-            }
-          }
+          this.libraryColumnsPage(),
+          this.aiIntegrationPage()
         ]
       },
       {
         type: "group",
-        heading: "Comments",
-        cls: "zotero-settings-compact-textareas",
-        items: [
-          {
-            name: "Quotation Marks",
-            control: {
-              type: "toggle",
-              key: "isCommentQuote"
-            }
-          },
-          {
-            name: "Bold",
-            control: {
-              type: "toggle",
-              key: "isCommentBold"
-            }
-          },
-          {
-            name: "Italic",
-            control: {
-              type: "toggle",
-              key: "isCommentItalic"
-            }
-          },
-          {
-            name: "Highlighted (Markdown)",
-            control: {
-              type: "toggle",
-              key: "isCommentHighlighted"
-            }
-          },
-          {
-            name: "Highlighted (Original Color)",
-            control: {
-              type: "toggle",
-              key: "isCommentColoured"
-            }
-          },
-          {
-            name: "Bullet Points",
-            control: {
-              type: "toggle",
-              key: "isCommentBullet"
-            }
-          },
-          {
-            name: "Blockquote",
-            control: {
-              type: "toggle",
-              key: "isCommentBlockquote"
-            }
-          },
-          {
-            name: "Custom Text Before Comments",
-            control: {
-              type: "textarea",
-              key: "commentCustomTextBefore",
-              rows: 2,
-              placeholder: "Optional prefix"
-            }
-          },
-          {
-            name: "Custom Text After Comments",
-            control: {
-              type: "textarea",
-              key: "commentCustomTextAfter",
-              rows: 2,
-              placeholder: "Optional suffix"
-            }
-          }
-        ]
-      },
-      {
-        type: "group",
-        heading: "Tags",
-        cls: "zotero-settings-compact-textareas",
-        items: [
-          {
-            name: "Hash Sign (#)",
-            control: {
-              type: "toggle",
-              key: "isTagHash"
-            }
-          },
-          {
-            name: "Quotation Marks",
-            control: {
-              type: "toggle",
-              key: "isTagQuote"
-            }
-          },
-          {
-            name: "Bold",
-            control: {
-              type: "toggle",
-              key: "isTagBold"
-            }
-          },
-          {
-            name: "Italic",
-            control: {
-              type: "toggle",
-              key: "isTagItalic"
-            }
-          },
-          {
-            name: "Highlighted (Markdown)",
-            control: {
-              type: "toggle",
-              key: "isTagHighlighted"
-            }
-          },
-          {
-            name: "Highlighted (Original Color)",
-            control: {
-              type: "toggle",
-              key: "isTagColoured"
-            }
-          },
-          {
-            name: "Bullet Points",
-            control: {
-              type: "toggle",
-              key: "isTagBullet"
-            }
-          },
-          {
-            name: "Blockquote",
-            control: {
-              type: "toggle",
-              key: "isTagBlockquote"
-            }
-          },
-          {
-            name: "Custom Text Before Each Tag",
-            control: {
-              type: "textarea",
-              key: "tagCustomTextBefore",
-              rows: 2,
-              placeholder: "#"
-            }
-          },
-          {
-            name: "Custom Text After Each Tag",
-            control: {
-              type: "textarea",
-              key: "tagCustomTextAfter",
-              rows: 2,
-              placeholder: "Optional suffix"
-            }
-          }
-        ]
-      },
-      {
-        type: "group",
-        heading: "Additional Transformations",
-        cls: "zotero-settings-group-intro",
-        items: [
-          { name: "Transformation triggers", desc: "Enter a character or word to recognize at the beginning of a comment. Matching comments or highlights receive the selected transformation." },
-          {
-            name: "Heading Level 1",
-            control: {
-              type: "text",
-              key: "keyH1",
-              placeholder: "#",
-              validate: (value) => this.validateTransformation("keyH1", value)
-            }
-          },
-          {
-            name: "Heading Level 2",
-            control: {
-              type: "text",
-              key: "keyH2",
-              placeholder: "##",
-              validate: (value) => this.validateTransformation("keyH2", value)
-            }
-          },
-          {
-            name: "Heading Level 3",
-            control: {
-              type: "text",
-              key: "keyH3",
-              placeholder: "###",
-              validate: (value) => this.validateTransformation("keyH3", value)
-            }
-          },
-          {
-            name: "Heading Level 4",
-            control: {
-              type: "text",
-              key: "keyH4",
-              placeholder: "####",
-              validate: (value) => this.validateTransformation("keyH4", value)
-            }
-          },
-          {
-            name: "Heading Level 5",
-            control: {
-              type: "text",
-              key: "keyH5",
-              placeholder: "#####",
-              validate: (value) => this.validateTransformation("keyH5", value)
-            }
-          },
-          {
-            name: "Heading Level 6",
-            control: {
-              type: "text",
-              key: "keyH6",
-              placeholder: "######",
-              validate: (value) => this.validateTransformation("keyH6", value)
-            }
-          },
-          {
-            name: "Append to Previous Highlight",
-            control: {
-              type: "text",
-              key: "keyMergeAbove",
-              placeholder: "+",
-              validate: (value) => this.validateTransformation("keyMergeAbove", value)
-            }
-          },
-          {
-            name: "Place Comment Before Highlight",
-            control: {
-              type: "text",
-              key: "keyCommentPrepend",
-              placeholder: "%",
-              validate: (value) => this.validateTransformation("keyCommentPrepend", value)
-            }
-          },
-          {
-            name: "Always Place Comments Before Highlights",
-            desc: "Always place the comment for a highlight before the highlighted text.",
-            control: {
-              type: "toggle",
-              key: "commentPrependDefault"
-            }
-          },
-          {
-            name: "Convert to Task",
-            control: {
-              type: "text",
-              key: "keyTask",
-              placeholder: "todo",
-              validate: (value) => this.validateTransformation("keyTask", value)
-            }
-          }
-        ]
-      },
-      {
-        type: "group",
-        heading: "Highlight Color",
-        cls: "zotero-settings-group-intro",
-        items: [
-          { name: "Color transformations", desc: "Use {{highlight}} with custom text, H1\u2013H6 for headings, AddToAbove to append, Keyword to collect keywords, or Todo to create a task." },
-          {
-            name: "Yellow",
-            control: {
-              type: "text",
-              key: "colourYellowText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Red",
-            control: {
-              type: "text",
-              key: "colourRedText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Green",
-            control: {
-              type: "text",
-              key: "colourGreenText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Blue",
-            control: {
-              type: "text",
-              key: "colourBlueText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Purple",
-            control: {
-              type: "text",
-              key: "colourPurpleText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Black",
-            control: {
-              type: "text",
-              key: "colourBlackText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "White",
-            control: {
-              type: "text",
-              key: "colourWhiteText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Gray",
-            control: {
-              type: "text",
-              key: "colourGrayText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Orange",
-            control: {
-              type: "text",
-              key: "colourOrangeText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Cyan",
-            control: {
-              type: "text",
-              key: "colourCyanText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Magenta",
-            control: {
-              type: "text",
-              key: "colourMagentaText",
-              placeholder: "{{highlight}}"
-            }
-          },
-          {
-            name: "Custom Hex Value",
-            control: {
-              type: "text",
-              key: "colourCustomHexValue",
-              placeholder: "#999999"
-            }
-          },
-          {
-            name: "Custom Hex Transformation",
-            control: {
-              type: "text",
-              key: "colourCustomHexText",
-              placeholder: "{{highlight}}"
-            }
-          }
-        ]
-      },
-      {
-        type: "group",
-        heading: "Import Images",
-        items: [
-          {
-            name: "Import Images",
-            desc: "Available only for notes extracted using the native Zotero PDF reader.",
-            control: {
-              type: "toggle",
-              key: "imagesImport"
-            }
-          },
-          {
-            name: "Zotero Local Folder",
-            desc: `Path to Zotero's storage folder (e.g. "/Users/yourusername/Zotero/storage"). Required only when it differs from your PDF folder. Find the data directory location under Zotero \u2192 Preferences \u2192 Advanced \u2192 Files and Folders and append "/storage".`,
-            control: {
-              type: "text",
-              key: "zoteroStoragePathManual",
-              placeholder: "~/Zotero/storage"
-            }
-          },
-          {
-            name: "Copy Images into Vault",
-            desc: "When enabled, images extracted through the Zotero reader are copied into the vault; otherwise notes link directly to files in Zotero/storage.",
-            visible: () => this.plugin.settings.imagesImport,
-            control: {
-              type: "toggle",
-              key: "imagesCopy"
-            }
-          },
-          {
-            name: "Image Import Path",
-            desc: "Relative path to the folder inside your vault where images will be copied.",
-            visible: () => this.plugin.settings.imagesImport && this.plugin.settings.imagesCopy,
-            control: {
-              type: "folder",
-              key: "imagesPath",
-              placeholder: "Example: folder1/folder2",
-              includeRoot: true
-            }
-          },
-          {
-            name: "Image Comment Position",
-            visible: () => this.plugin.settings.imagesImport,
-            control: {
-              type: "dropdown",
-              key: "imagesCommentPosition",
-              options: { "Above the image": "Above the image", "Below the image": "Below the image" }
-            }
-          }
-        ]
-      },
-      {
-        type: "group",
-        heading: "Debugging",
+        heading: "Advanced",
+        cls: "zotero-settings-section",
         items: [
           {
             name: "Activate Debug Mode",
-            desc: "Write console logs for each exported entry to a text file to facilitate debugging.",
+            desc: "Write detailed export logs for each reference to a downloadable text file to help diagnose template or annotation issues.",
+            aliases: ["debugging", "logs"],
             control: {
               type: "toggle",
               key: "debugMode"
@@ -4777,6 +6174,729 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
         ]
       }
     ];
+  }
+  noteFormattingPage() {
+    return {
+      type: "page",
+      name: "Field Formatting & Manual Edits",
+      desc: "Configure missing-field fallbacks, author name formatting, field dividers, and how manual edits are preserved on update.",
+      displayValue: () => this.plugin.settings.saveManualEdits || "Save Entire Note",
+      items: [
+        {
+          type: "group",
+          heading: "Metadata & Field Formatting",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "Missing Fields",
+              desc: "Choose how template placeholders are handled when a field is missing from an entry.",
+              control: {
+                type: "dropdown",
+                key: "missingfield",
+                options: {
+                  "Leave placeholder": "Leave placeholder",
+                  "Remove (entire row)": "Remove (entire row)",
+                  "Replace with custom text": "Replace with custom text"
+                }
+              }
+            },
+            {
+              name: "Missing Field Replacement",
+              visible: () => this.plugin.settings.missingfield === "Replace with custom text",
+              control: {
+                type: "text",
+                key: "missingfieldreplacement",
+                placeholder: "NA"
+              }
+            },
+            {
+              name: "Multiple Entries Divider",
+              desc: "Character or expression separating multiple values in the same field (e.g. authors, editors, tags, collections).",
+              control: {
+                type: "text",
+                key: "multipleFieldsDivider",
+                placeholder: ";"
+              }
+            },
+            {
+              name: "Format Names",
+              desc: "Format for exported author and editor names. Supported placeholders: {{firstName}}, {{lastName}}, {{firstNameInitials}}.",
+              control: {
+                type: "text",
+                key: "nameFormat",
+                placeholder: "{{lastName}}, {{firstName}}"
+              }
+            }
+          ]
+        },
+        {
+          type: "group",
+          heading: "Preserve Manual Edits",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "Save Manual Edits",
+              desc: "Choose whether updating an existing note preserves the entire note, preserves only a marked section, or overwrites the entire note.",
+              control: {
+                type: "dropdown",
+                key: "saveManualEdits",
+                options: {
+                  "Save Entire Note": "Save Entire Note",
+                  "Select Section": "Select Section",
+                  "Overwrite Entire Note": "Overwrite Entire Note"
+                }
+              }
+            },
+            {
+              name: "Start - Save Manual Edits",
+              desc: "Marker string (e.g. '## Notes') where the preserved section starts. Leave blank to start at the beginning of the note.",
+              visible: () => this.plugin.settings.saveManualEdits == "Select Section",
+              control: {
+                type: "text",
+                key: "saveManualEditsStart"
+              }
+            },
+            {
+              name: "End - Save Manual Edits",
+              desc: "Marker string (e.g. '## Notes') where the preserved section ends. Leave blank to continue until the end of the note.",
+              visible: () => this.plugin.settings.saveManualEdits == "Select Section",
+              control: {
+                type: "text",
+                key: "saveManualEditsEnd"
+              }
+            }
+          ]
+        }
+      ]
+    };
+  }
+  pdfAttachmentsPage() {
+    return {
+      type: "page",
+      name: "PDF Attachments",
+      desc: "Copy Zotero PDFs into your vault with existence checks, SHA-256 consistency verification, and linked file/URL resolution.",
+      displayValue: () => {
+        const folder = (this.plugin.settings.pdfCopyFolder || "").trim() || "Vault root";
+        return this.plugin.settings.pdfCopyOnNoteCreate ? `${folder} \xB7 Auto` : folder;
+      },
+      items: [
+        {
+          type: "group",
+          heading: "Vault Destination & Sync",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "PDF Copy Folder",
+              desc: "Relative folder inside your vault where Zotero PDF attachments will be copied. Leave blank to save at the vault root.",
+              control: {
+                type: "folder",
+                key: "pdfCopyFolder",
+                placeholder: "Example: References/PDFs",
+                includeRoot: true
+              }
+            },
+            {
+              name: "PDF Filename Format",
+              desc: "Filename format for copied PDFs (without .pdf). Supported placeholders: {{citeKey}}, {{fileName}}, {{title}}, {{author}}, {{year}}.",
+              control: {
+                type: "text",
+                key: "pdfFileNameFormat",
+                placeholder: "{{citeKey}}"
+              }
+            },
+            {
+              name: "Copy PDF When Creating/Updating Notes",
+              desc: "Automatically check vault existence & SHA-256 consistency and copy missing PDF attachments when creating or updating a literature note.",
+              control: {
+                type: "toggle",
+                key: "pdfCopyOnNoteCreate"
+              }
+            },
+            {
+              name: "Inconsistent PDF Conflict Policy",
+              desc: "Default action when a PDF already exists in your vault but differs (SHA-256 mismatch) from the Zotero attachment.",
+              control: {
+                type: "dropdown",
+                key: "pdfConflictPolicy",
+                options: {
+                  "ask": "Ask in preview (skip during auto-copy)",
+                  "skip": "Skip (keep existing vault PDF)",
+                  "overwrite": "Overwrite vault PDF with Zotero",
+                  "keep-both": "Keep both (save with suffix)"
+                }
+              }
+            }
+          ]
+        },
+        {
+          type: "group",
+          heading: "Linked Attachments (File & URL)",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "Download Linked URL PDFs",
+              desc: "Allow downloading PDFs attached in Zotero via 'Attach Link to URI' (linked_url, e.g. arXiv or direct PDF links). Non-PDF responses (such as login pages) are rejected automatically.",
+              control: {
+                type: "toggle",
+                key: "pdfDownloadLinkedUrls"
+              }
+            },
+            {
+              name: "Zotero Linked Attachment Base Directory",
+              desc: "Desktop only. Base folder for resolving Zotero relative linked attachments ('attachments:...'). Leave blank to auto-detect from Zotero prefs.js (extensions.zotero.baseAttachmentPath).",
+              control: {
+                type: "text",
+                key: "zoteroLinkedAttachmentBaseDir",
+                placeholder: "Auto-detect from Zotero prefs.js"
+              }
+            }
+          ]
+        },
+        {
+          type: "group",
+          heading: "Consistency Check & Batch Copy",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "Check & Sync PDF Attachments",
+              desc: "Scan Zotero PDF attachments, check whether each PDF already exists in your vault and matches (SHA-256), and copy missing or updated PDFs.",
+              render: (setting) => {
+                setting.addButton((button) => button.setButtonText("Check & Sync PDFs").setCta().onClick(() => {
+                  this.plugin.openPdfSyncModal();
+                }));
+              }
+            }
+          ]
+        }
+      ]
+    };
+  }
+  extractedImagesPage() {
+    return {
+      type: "page",
+      name: "Extracted Images",
+      desc: "Control how area/figure screenshots from the native Zotero PDF reader are linked or copied into your vault.",
+      displayValue: () => {
+        if (!this.plugin.settings.imagesImport) return "Disabled";
+        return this.plugin.settings.imagesCopy ? "Copy to vault" : "Link from Zotero";
+      },
+      items: [
+        {
+          type: "group",
+          heading: "Import Images",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "Import Images",
+              desc: "Available only for notes extracted using the native Zotero PDF reader.",
+              control: {
+                type: "toggle",
+                key: "imagesImport"
+              }
+            },
+            {
+              name: "Copy Images into Vault",
+              desc: "When enabled, images extracted through the Zotero reader are copied into the vault; otherwise notes link directly to files in Zotero/storage.",
+              visible: () => this.plugin.settings.imagesImport,
+              control: {
+                type: "toggle",
+                key: "imagesCopy"
+              }
+            },
+            {
+              name: "Image Import Path",
+              desc: "Relative path to the folder inside your vault where images will be copied.",
+              visible: () => this.plugin.settings.imagesImport && this.plugin.settings.imagesCopy,
+              control: {
+                type: "folder",
+                key: "imagesPath",
+                placeholder: "Example: References/Images",
+                includeRoot: true
+              }
+            },
+            {
+              name: "Image Comment Position",
+              visible: () => this.plugin.settings.imagesImport,
+              control: {
+                type: "dropdown",
+                key: "imagesCommentPosition",
+                options: {
+                  "Above the image": "Above the image",
+                  "Below the image": "Below the image"
+                }
+              }
+            }
+          ]
+        },
+        {
+          type: "group",
+          heading: "Zotero Storage Path Override",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "Zotero Local Folder",
+              desc: `Path to Zotero's storage folder (e.g. "/Users/yourusername/Zotero/storage"). Required only when it differs from your PDF folder. Find it under Zotero \u2192 Preferences \u2192 Advanced \u2192 Files and Folders and append "/storage".`,
+              control: {
+                type: "text",
+                key: "zoteroStoragePathManual",
+                placeholder: "~/Zotero/storage"
+              }
+            }
+          ]
+        }
+      ]
+    };
+  }
+  citationsLayoutPage() {
+    return {
+      type: "page",
+      name: "Citations & Layout",
+      desc: "Configure in-text citation format, PDF page backlinks, annotation assembly template, and line spacing.",
+      displayValue: () => this.plugin.settings.highlightCitationsFormat || "Default",
+      items: [
+        {
+          type: "group",
+          heading: "In-text Citations & Spacing",
+          cls: "zotero-settings-section zotero-settings-compact-textareas",
+          items: [
+            {
+              name: "End of Highlight Citation Format",
+              desc: "Style of the reference added next to highlights and figures extracted from the PDF (Zotero sources only).",
+              control: {
+                type: "dropdown",
+                key: "highlightCitationsFormat",
+                options: {
+                  "Author, year, page number": "Author, year, page number",
+                  "Only page number": "Only page number",
+                  "Pandoc": "Pandoc",
+                  "Empty": "Empty"
+                }
+              }
+            },
+            {
+              name: "Create Link to the Highlight Page in the PDF",
+              desc: "Add a link at the end of extracted highlights or figures pointing back to the PDF page in the Zotero reader.",
+              control: {
+                type: "toggle",
+                key: "highlightCitationsLink"
+              }
+            },
+            {
+              name: "Highlight, Comment, and Tag Format",
+              desc: "Assembly template for each annotation entry. Placeholders: {{highlight}}, {{comment}}, {{tag}}.",
+              control: {
+                type: "textarea",
+                key: "highlightExportTemplate",
+                rows: 2,
+                placeholder: "{{highlight}} {{comment}} {{tag}}"
+              }
+            },
+            {
+              name: "Double Spaced",
+              desc: "Add an empty line between extracted highlights.",
+              control: {
+                type: "toggle",
+                key: "isDoubleSpaced"
+              }
+            }
+          ]
+        }
+      ]
+    };
+  }
+  annotationStylesPage() {
+    return {
+      type: "page",
+      name: "Highlights, Comments & Tags Style",
+      desc: "Customize Markdown formatting (quotes, bold, italic, colors, bullets, blockquotes, and prefix/suffix text) for extracted annotations.",
+      displayValue: () => {
+        const h = this.countActiveFlags(HIGHLIGHT_STYLE_KEYS);
+        const c = this.countActiveFlags(COMMENT_STYLE_KEYS);
+        const t = this.countActiveFlags(TAG_STYLE_KEYS);
+        return `${h} highlight \xB7 ${c} comment \xB7 ${t} tag`;
+      },
+      items: [
+        {
+          type: "group",
+          heading: "Highlights",
+          cls: "zotero-settings-section zotero-settings-toggle-grid zotero-settings-compact-textareas",
+          items: [
+            { name: "Quotation Marks", control: { type: "toggle", key: "isHighlightQuote" } },
+            { name: "Bold", control: { type: "toggle", key: "isHighlightBold" } },
+            { name: "Italic", control: { type: "toggle", key: "isHighlightItalic" } },
+            { name: "Highlighted (Markdown)", control: { type: "toggle", key: "isHighlightHighlighted" } },
+            { name: "Highlighted (Original Color)", control: { type: "toggle", key: "isHighlightColoured" } },
+            { name: "Bullet Points", control: { type: "toggle", key: "isHighlightBullet" } },
+            { name: "Blockquote", control: { type: "toggle", key: "isHighlightBlockquote" } },
+            {
+              name: "Custom Text Before Highlights",
+              control: {
+                type: "textarea",
+                key: "highlightCustomTextBefore",
+                rows: 2,
+                placeholder: "Optional prefix"
+              }
+            },
+            {
+              name: "Custom Text After Highlights",
+              control: {
+                type: "textarea",
+                key: "highlightCustomTextAfter",
+                rows: 2,
+                placeholder: "Optional suffix"
+              }
+            }
+          ]
+        },
+        {
+          type: "group",
+          heading: "Comments",
+          cls: "zotero-settings-section zotero-settings-toggle-grid zotero-settings-compact-textareas",
+          items: [
+            { name: "Quotation Marks", control: { type: "toggle", key: "isCommentQuote" } },
+            { name: "Bold", control: { type: "toggle", key: "isCommentBold" } },
+            { name: "Italic", control: { type: "toggle", key: "isCommentItalic" } },
+            { name: "Highlighted (Markdown)", control: { type: "toggle", key: "isCommentHighlighted" } },
+            { name: "Highlighted (Original Color)", control: { type: "toggle", key: "isCommentColoured" } },
+            { name: "Bullet Points", control: { type: "toggle", key: "isCommentBullet" } },
+            { name: "Blockquote", control: { type: "toggle", key: "isCommentBlockquote" } },
+            {
+              name: "Custom Text Before Comments",
+              control: {
+                type: "textarea",
+                key: "commentCustomTextBefore",
+                rows: 2,
+                placeholder: "Optional prefix"
+              }
+            },
+            {
+              name: "Custom Text After Comments",
+              control: {
+                type: "textarea",
+                key: "commentCustomTextAfter",
+                rows: 2,
+                placeholder: "Optional suffix"
+              }
+            }
+          ]
+        },
+        {
+          type: "group",
+          heading: "Tags",
+          cls: "zotero-settings-section zotero-settings-toggle-grid zotero-settings-compact-textareas",
+          items: [
+            { name: "Hash Sign (#)", control: { type: "toggle", key: "isTagHash" } },
+            { name: "Quotation Marks", control: { type: "toggle", key: "isTagQuote" } },
+            { name: "Bold", control: { type: "toggle", key: "isTagBold" } },
+            { name: "Italic", control: { type: "toggle", key: "isTagItalic" } },
+            { name: "Highlighted (Markdown)", control: { type: "toggle", key: "isTagHighlighted" } },
+            { name: "Highlighted (Original Color)", control: { type: "toggle", key: "isTagColoured" } },
+            { name: "Bullet Points", control: { type: "toggle", key: "isTagBullet" } },
+            { name: "Blockquote", control: { type: "toggle", key: "isTagBlockquote" } },
+            {
+              name: "Custom Text Before Each Tag",
+              control: {
+                type: "textarea",
+                key: "tagCustomTextBefore",
+                rows: 2,
+                placeholder: "#"
+              }
+            },
+            {
+              name: "Custom Text After Each Tag",
+              control: {
+                type: "textarea",
+                key: "tagCustomTextAfter",
+                rows: 2,
+                placeholder: "Optional suffix"
+              }
+            }
+          ]
+        }
+      ]
+    };
+  }
+  commentTransformationsPage() {
+    return {
+      type: "page",
+      name: "Comment Transformations",
+      desc: "Define comment prefix triggers that turn annotations into headings (H1\u2013H6), merged highlights, prepended comments, or tasks.",
+      displayValue: () => {
+        const merge = this.plugin.settings.keyMergeAbove || "+";
+        const prepend = this.plugin.settings.keyCommentPrepend || "%";
+        const task = this.plugin.settings.keyTask || "todo";
+        return `H1\u2013H6 \xB7 ${merge} \xB7 ${prepend} \xB7 ${task}`;
+      },
+      items: [
+        {
+          type: "group",
+          heading: "Heading Triggers",
+          cls: "zotero-settings-section zotero-settings-group-intro zotero-settings-compact-inputs",
+          items: [
+            {
+              name: "Transformation triggers",
+              desc: "Enter a unique character or word at the beginning of a PDF comment to convert that highlight or comment into a Markdown heading or structural element."
+            },
+            {
+              name: "Heading Level 1",
+              control: {
+                type: "text",
+                key: "keyH1",
+                placeholder: "#",
+                validate: (value) => this.validateTransformation("keyH1", value)
+              }
+            },
+            {
+              name: "Heading Level 2",
+              control: {
+                type: "text",
+                key: "keyH2",
+                placeholder: "##",
+                validate: (value) => this.validateTransformation("keyH2", value)
+              }
+            },
+            {
+              name: "Heading Level 3",
+              control: {
+                type: "text",
+                key: "keyH3",
+                placeholder: "###",
+                validate: (value) => this.validateTransformation("keyH3", value)
+              }
+            },
+            {
+              name: "Heading Level 4",
+              control: {
+                type: "text",
+                key: "keyH4",
+                placeholder: "####",
+                validate: (value) => this.validateTransformation("keyH4", value)
+              }
+            },
+            {
+              name: "Heading Level 5",
+              control: {
+                type: "text",
+                key: "keyH5",
+                placeholder: "#####",
+                validate: (value) => this.validateTransformation("keyH5", value)
+              }
+            },
+            {
+              name: "Heading Level 6",
+              control: {
+                type: "text",
+                key: "keyH6",
+                placeholder: "######",
+                validate: (value) => this.validateTransformation("keyH6", value)
+              }
+            }
+          ]
+        },
+        {
+          type: "group",
+          heading: "Structural & Task Triggers",
+          cls: "zotero-settings-section zotero-settings-compact-inputs",
+          items: [
+            {
+              name: "Append to Previous Highlight",
+              control: {
+                type: "text",
+                key: "keyMergeAbove",
+                placeholder: "+",
+                validate: (value) => this.validateTransformation("keyMergeAbove", value)
+              }
+            },
+            {
+              name: "Place Comment Before Highlight",
+              control: {
+                type: "text",
+                key: "keyCommentPrepend",
+                placeholder: "%",
+                validate: (value) => this.validateTransformation("keyCommentPrepend", value)
+              }
+            },
+            {
+              name: "Always Place Comments Before Highlights",
+              desc: "Always place the comment for a highlight before the highlighted text.",
+              control: {
+                type: "toggle",
+                key: "commentPrependDefault"
+              }
+            },
+            {
+              name: "Convert to Task",
+              control: {
+                type: "text",
+                key: "keyTask",
+                placeholder: "todo",
+                validate: (value) => this.validateTransformation("keyTask", value)
+              }
+            }
+          ]
+        }
+      ]
+    };
+  }
+  highlightColorsPage() {
+    return {
+      type: "page",
+      name: "Highlight Colors",
+      desc: "Map each Zotero highlight color to custom text templates, headings (H1\u2013H6), keywords, or tasks.",
+      displayValue: () => {
+        const customized = COLOR_RULE_KEYS.filter((key) => {
+          const value = (this.plugin.settings[key] || "").trim();
+          return value !== "" && value !== "{{highlight}}";
+        }).length;
+        return customized > 0 ? `${customized} custom ${customized === 1 ? "rule" : "rules"}` : "Default";
+      },
+      items: [
+        {
+          type: "group",
+          heading: "Standard Colors",
+          cls: "zotero-settings-section zotero-settings-group-intro zotero-settings-colors zotero-settings-compact-inputs",
+          items: [
+            {
+              name: "Color transformations",
+              desc: "Use {{highlight}} with custom text, H1\u2013H6 for headings, AddToAbove to append, Keyword to collect keywords, or Todo to create a task."
+            },
+            { name: "Yellow", control: { type: "text", key: "colourYellowText", placeholder: "{{highlight}}" } },
+            { name: "Red", control: { type: "text", key: "colourRedText", placeholder: "{{highlight}}" } },
+            { name: "Green", control: { type: "text", key: "colourGreenText", placeholder: "{{highlight}}" } },
+            { name: "Blue", control: { type: "text", key: "colourBlueText", placeholder: "{{highlight}}" } },
+            { name: "Purple", control: { type: "text", key: "colourPurpleText", placeholder: "{{highlight}}" } },
+            { name: "Orange", control: { type: "text", key: "colourOrangeText", placeholder: "{{highlight}}" } },
+            { name: "Cyan", control: { type: "text", key: "colourCyanText", placeholder: "{{highlight}}" } },
+            { name: "Magenta", control: { type: "text", key: "colourMagentaText", placeholder: "{{highlight}}" } },
+            { name: "Gray", control: { type: "text", key: "colourGrayText", placeholder: "{{highlight}}" } },
+            { name: "Black", control: { type: "text", key: "colourBlackText", placeholder: "{{highlight}}" } },
+            { name: "White", control: { type: "text", key: "colourWhiteText", placeholder: "{{highlight}}" } }
+          ]
+        },
+        {
+          type: "group",
+          heading: "Custom Hex Color",
+          cls: "zotero-settings-section zotero-settings-compact-inputs",
+          items: [
+            {
+              name: "Custom Hex Value",
+              desc: "Hex color code to match (for example, #999999).",
+              control: {
+                type: "text",
+                key: "colourCustomHexValue",
+                placeholder: "#999999"
+              }
+            },
+            {
+              name: "Custom Hex Transformation",
+              control: {
+                type: "text",
+                key: "colourCustomHexText",
+                placeholder: "{{highlight}}"
+              }
+            }
+          ]
+        }
+      ]
+    };
+  }
+  libraryColumnsPage() {
+    return {
+      type: "page",
+      name: "Library View Columns",
+      desc: "Add, rename, reorder, remove, or map Zotero fields and sub-properties displayed in the Library View table.",
+      displayValue: () => {
+        const count = this.plugin.getLibraryViewColumns().length;
+        return `${count} ${count === 1 ? "column" : "columns"}`;
+      },
+      items: [
+        this.libraryColumnsDefinition()
+      ]
+    };
+  }
+  aiIntegrationPage() {
+    return {
+      type: "page",
+      name: "AI Agent Integration & MCP",
+      desc: "Export a Markdown library table for AI agents and copy ready-to-use MCP Server configuration for Claude, Cursor, or Antigravity.",
+      displayValue: () => this.plugin.settings.autoExportLibraryTable ? "Auto-export \xB7 MCP" : "MCP ready",
+      items: [
+        {
+          type: "group",
+          heading: "Markdown Library Table",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "Library Table File",
+              desc: "Relative path inside your vault for the exported Markdown library table (matches Library View columns and sort order). Leave blank to save as 'Zotero Library Table.md' inside your Export Path.",
+              control: {
+                type: "text",
+                key: "libraryTablePath",
+                placeholder: "Zotero Library Table.md"
+              }
+            },
+            {
+              name: "Auto Export Library Table",
+              desc: "Automatically regenerate the Markdown library table whenever your library, literature notes, or Library View sort order changes.",
+              control: {
+                type: "toggle",
+                key: "autoExportLibraryTable"
+              }
+            }
+          ]
+        },
+        {
+          type: "group",
+          heading: "MCP Server (stdio / Node CLI)",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "MCP Server Configuration",
+              desc: "Connect external AI agents (Claude Desktop, Cursor, Antigravity, Claude Code) directly to your Zotero library and Obsidian literature notes using your configured Data Source.",
+              aliases: ["mcp server", "claude", "cursor", "antigravity"],
+              render: (setting) => {
+                const serverPath = this.resolveMcpServerScriptPath();
+                const mcpConfigJson = JSON.stringify(
+                  {
+                    mcpServers: {
+                      "zotero-lib-view": {
+                        command: "node",
+                        args: [serverPath]
+                      }
+                    }
+                  },
+                  null,
+                  2
+                );
+                const claudeCliCommand = `claude mcp add zotero-lib-view -- node "${serverPath}"`;
+                setting.settingEl.addClass("zotero-mcp-setting-item");
+                setting.addButton((button) => button.setButtonText("Copy MCP JSON").setCta().onClick(() => {
+                  void this.copyTextToClipboard(mcpConfigJson, "Copied MCP server JSON configuration to clipboard.");
+                }));
+                setting.addButton((button) => button.setButtonText("Copy Claude Code CLI").onClick(() => {
+                  void this.copyTextToClipboard(claudeCliCommand, "Copied Claude Code CLI command to clipboard.");
+                }));
+                const previewEl = setting.settingEl.createEl("pre", { cls: "zotero-mcp-config-preview" });
+                previewEl.createEl("code", { text: mcpConfigJson });
+                const metaEl = setting.settingEl.createDiv({ cls: "zotero-mcp-meta" });
+                const toolsRow = metaEl.createDiv({ cls: "zotero-mcp-meta-row" });
+                toolsRow.createSpan({ cls: "zotero-mcp-meta-label", text: "Tools" });
+                const pillsWrap = toolsRow.createDiv({ cls: "zotero-mcp-tool-pills" });
+                for (const toolName of MCP_TOOL_NAMES) {
+                  pillsWrap.createSpan({ cls: "zotero-mcp-tool-pill", text: toolName });
+                }
+                const flagsRow = metaEl.createDiv({ cls: "zotero-mcp-meta-row" });
+                flagsRow.createSpan({ cls: "zotero-mcp-meta-label", text: "CLI Flags" });
+                flagsRow.createEl("code", {
+                  cls: "zotero-mcp-flags",
+                  text: "--vault  --source  --bib  --zotero-dir  --local-api-url  --export-path  --export-title"
+                });
+              }
+            }
+          ]
+        }
+      ]
+    };
   }
   async saveColumns(columns, rebuild = true) {
     this.plugin.settings.libraryViewColumns = this.plugin.parseLibraryViewColumns(columns.join(","));
@@ -4823,7 +6943,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             text2.inputEl.setAttribute("aria-label", `Column ${index + 1} header label`);
             text2.inputEl.setAttribute("title", "Column header label");
             text2.setPlaceholder("Header label").setValue(parts[0]).onChange((value) => {
-              void savePart(0, value, false).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
+              void savePart(0, value, false).catch((error) => new import_obsidian6.Notice(error instanceof Error ? error.message : "Failed to save settings"));
             });
           });
           setting.addDropdown((dropdown) => {
@@ -4842,7 +6962,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             populate();
             dropdown.selectEl.addEventListener("focus", populate);
             dropdown.setValue(field).onChange((value) => {
-              void savePart(1, value, true).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
+              void savePart(1, value, true).catch((error) => new import_obsidian6.Notice(error instanceof Error ? error.message : "Failed to save settings"));
             });
           });
           setting.addDropdown((dropdown) => {
@@ -4862,7 +6982,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
             populate();
             dropdown.selectEl.addEventListener("focus", populate);
             dropdown.setValue(parts[2] || "").onChange((value) => {
-              void savePart(2, value, false).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
+              void savePart(2, value, false).catch((error) => new import_obsidian6.Notice(error instanceof Error ? error.message : "Failed to save settings"));
             });
           });
         }
@@ -4870,7 +6990,7 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
       addItem: {
         name: "Add column",
         action: () => {
-          void this.saveColumns([...plugin.getLibraryViewColumns(), "New Column"]).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
+          void this.saveColumns([...plugin.getLibraryViewColumns(), "New Column"]).catch((error) => new import_obsidian6.Notice(error instanceof Error ? error.message : "Failed to save settings"));
         }
       },
       onDelete: (index) => {
@@ -4882,17 +7002,17 @@ var SettingTab = class extends import_obsidian4.PluginSettingTab {
         if (widths && !columns.some((col) => normalizeColumnKey(col) === removedKey)) {
           delete widths[removedKey];
         }
-        void this.saveColumns(columns).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
+        void this.saveColumns(columns).catch((error) => new import_obsidian6.Notice(error instanceof Error ? error.message : "Failed to save settings"));
       },
       onReorder: (from, to) => {
         const columns = plugin.getLibraryViewColumns().slice();
         const [column] = columns.splice(from, 1);
         columns.splice(to, 0, column);
-        void this.saveColumns(columns).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
+        void this.saveColumns(columns).catch((error) => new import_obsidian6.Notice(error instanceof Error ? error.message : "Failed to save settings"));
       },
       extraButtons: [(button) => button.setIcon("reset").setTooltip("Reset default columns").onClick(() => {
         plugin.settings.libraryViewColumnWidths = {};
-        void this.saveColumns(DEFAULT_SETTINGS.libraryViewColumns.slice()).catch((error) => new import_obsidian4.Notice(error instanceof Error ? error.message : "Failed to save settings"));
+        void this.saveColumns(DEFAULT_SETTINGS.libraryViewColumns.slice()).catch((error) => new import_obsidian6.Notice(error instanceof Error ? error.message : "Failed to save settings"));
       })]
     };
   }
@@ -4934,7 +7054,7 @@ function hasSelectedTextIn(element) {
   return typeof selection.containsNode === "function" ? selection.containsNode(element, true) : true;
 }
 var nextLibraryFilterPopoverId = 0;
-var ZoteroLibraryView = class extends import_obsidian5.ItemView {
+var ZoteroLibraryView = class extends import_obsidian7.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.searchQuery = "";
@@ -5000,7 +7120,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     container.addClass("zotero-lib-view");
     const header = container.createDiv({ cls: "zotero-library-header" });
     const identity = header.createDiv({ cls: "zotero-library-identity" });
-    (0, import_obsidian5.setIcon)(identity.createSpan({ cls: "zotero-library-logo" }), "library");
+    (0, import_obsidian7.setIcon)(identity.createSpan({ cls: "zotero-library-logo" }), "library");
     const titleWrap = identity.createDiv({ cls: "zotero-library-title-wrap" });
     titleWrap.createEl("h2", { text: "Zotero Lib View" });
     const source = this.plugin.getDataSourceLabel();
@@ -5018,7 +7138,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     const toolbar = header.createDiv({ cls: "zotero-library-toolbar" });
     const searchGroup = toolbar.createDiv({ cls: "zotero-library-search-group" });
     const search = searchGroup.createDiv({ cls: "zotero-library-search" });
-    (0, import_obsidian5.setIcon)(search.createSpan(), "search");
+    (0, import_obsidian7.setIcon)(search.createSpan(), "search");
     const searchInput = search.createEl("input", {
       type: "search",
       placeholder: "Search cite key, title, authors, tags\u2026",
@@ -5035,7 +7155,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
         "aria-controls": filterPopoverId
       }
     });
-    (0, import_obsidian5.setIcon)(filterButton.createSpan({ cls: "zotero-library-filter-icon", attr: { "aria-hidden": "true" } }), "filter");
+    (0, import_obsidian7.setIcon)(filterButton.createSpan({ cls: "zotero-library-filter-icon", attr: { "aria-hidden": "true" } }), "filter");
     filterButton.createSpan({ cls: "zotero-library-filter-label", text: "Filter" });
     const filterBadge = filterButton.createSpan({ cls: "zotero-library-filter-badge" });
     filterBadge.hidden = true;
@@ -5045,24 +7165,38 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
       text: "Reset Widths",
       attr: { type: "button" }
     });
-    (0, import_obsidian5.setIcon)(resetWidthsButton.createSpan({ attr: { "aria-hidden": "true" } }), "columns-3");
+    (0, import_obsidian7.setIcon)(resetWidthsButton.createSpan({ attr: { "aria-hidden": "true" } }), "columns-3");
     resetWidthsButton.setAttr("aria-label", "Reset all Library View column widths to default");
     resetWidthsButton.hidden = true;
     const refreshButton = controls.createEl("button", {
       text: "Refresh",
       attr: { type: "button" }
     });
-    (0, import_obsidian5.setIcon)(refreshButton.createSpan({ attr: { "aria-hidden": "true" } }), "refresh-cw");
+    (0, import_obsidian7.setIcon)(refreshButton.createSpan({ attr: { "aria-hidden": "true" } }), "refresh-cw");
     refreshButton.setAttr("aria-label", "Reload library from the configured Zotero data source");
     refreshButton.addEventListener("click", () => {
       this.plugin.runTask(this.renderLibrary());
+    });
+    let currentFilteredEntries = entries.slice();
+    const syncPdfsButton = controls.createEl("button", {
+      text: "Sync PDFs",
+      attr: { type: "button" }
+    });
+    (0, import_obsidian7.setIcon)(syncPdfsButton.createSpan({ attr: { "aria-hidden": "true" } }), "file-down");
+    syncPdfsButton.setAttr("aria-label", "Check consistency and copy Zotero PDF attachments to Vault");
+    syncPdfsButton.addEventListener("click", () => {
+      const isFiltered = currentFilteredEntries.length !== entries.length;
+      this.plugin.openPdfSyncModal({
+        references: currentFilteredEntries.map((entry) => entry.rawEntry),
+        scopeLabel: isFiltered ? `${currentFilteredEntries.length} filtered references` : `${entries.length} library references`
+      });
     });
     const exportTableButton = controls.createEl("button", {
       text: "Export Table",
       cls: "mod-cta",
       attr: { type: "button" }
     });
-    (0, import_obsidian5.setIcon)(exportTableButton.createSpan({ attr: { "aria-hidden": "true" } }), "download");
+    (0, import_obsidian7.setIcon)(exportTableButton.createSpan({ attr: { "aria-hidden": "true" } }), "download");
     exportTableButton.setAttr("aria-label", "Export Library View as a Markdown table");
     exportTableButton.addEventListener("click", () => {
       this.plugin.runTask(this.plugin.exportLibraryTable(false));
@@ -5109,7 +7243,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
         "aria-label": "Close filters"
       }
     });
-    (0, import_obsidian5.setIcon)(closeFilterButton.createSpan({ attr: { "aria-hidden": "true" } }), "x");
+    (0, import_obsidian7.setIcon)(closeFilterButton.createSpan({ attr: { "aria-hidden": "true" } }), "x");
     if (supportsNativePopover) {
       filterPopover.setAttr("popover", "auto");
       filterButton.setAttr("popovertarget", filterPopoverId);
@@ -5323,7 +7457,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
       ["Publications", "newspaper", String(publications.length)]
     ].forEach(([label, icon, value]) => {
       const statCard = stats.createDiv({ cls: "zotero-library-stat" });
-      (0, import_obsidian5.setIcon)(statCard.createSpan({ cls: "zotero-library-stat-icon" }), icon);
+      (0, import_obsidian7.setIcon)(statCard.createSpan({ cls: "zotero-library-stat-icon" }), icon);
       statCard.createDiv({ cls: "zotero-library-stat-label", text: label });
       statCard.createDiv({ cls: "zotero-library-stat-value", text: value });
     });
@@ -5708,6 +7842,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
       const normalizedQuery = query.trim().toLowerCase();
       const activeFilterCount = ignoreFilters ? 0 : getActiveLibraryFilterChips(this.filterState).length;
       const filteredEntries = ignoreFilters ? entries.slice() : filterLibraryEntries(entries, query, this.filterState);
+      currentFilteredEntries = filteredEntries;
       const count = filteredEntries.length;
       const isFiltered = normalizedQuery !== "" || activeFilterCount > 0;
       resultCount.setText(isFiltered ? `${count} of ${entries.length}` : `${count} ${count === 1 ? "result" : "results"}`);
@@ -5805,6 +7940,20 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
               pdfButton.addEventListener("click", () => {
                 openEntryPdf(entry);
               });
+              const copyPdfButton = actionsWrap.createEl("button", {
+                text: "Copy PDF",
+                attr: {
+                  type: "button",
+                  title: "Check if PDF is in Vault & consistent, then copy from Zotero",
+                  "aria-label": `Check and copy PDF for ${entry.citeKey}`
+                }
+              });
+              copyPdfButton.addEventListener("click", () => {
+                this.plugin.openPdfSyncModal({
+                  references: [entry.rawEntry],
+                  scopeLabel: entry.citeKey || entry.title
+                });
+              });
             }
             if (entry.url !== "") {
               const webButton = actionsWrap.createEl("button", { text: "Web" });
@@ -5867,7 +8016,7 @@ var ZoteroLibraryView = class extends import_obsidian5.ItemView {
     }
   }
 };
-var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
+var ZoteroLibraryPlugin = class extends import_obsidian7.Plugin {
   async onload() {
     await this.loadSettings();
     this.bbtCitationKeys = /* @__PURE__ */ new Map();
@@ -5919,6 +8068,20 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       name: "Export Library Table",
       callback: () => {
         this.runTask(this.exportLibraryTable(false));
+      }
+    });
+    this.addCommand({
+      id: "sync-library-pdfs",
+      name: "Check & Copy PDF Attachments to Vault",
+      callback: () => {
+        this.openPdfSyncModal();
+      }
+    });
+    this.addCommand({
+      id: "copy-current-note-pdf",
+      name: "Check & Copy PDF for Current Literature Note",
+      callback: () => {
+        this.runTask(this.checkAndCopyCurrentNotePdf());
       }
     });
     this.addRibbonIcon("library", "Open Library", () => {
@@ -5990,6 +8153,9 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       if (this.settings.dataSource !== "bib-json" && this.settings.dataSource !== "zotero-sqlite" && this.settings.dataSource !== "zotero-local-api") {
         this.settings.dataSource = "bib-json";
       }
+      if (this.settings.pdfConflictPolicy !== "ask" && this.settings.pdfConflictPolicy !== "skip" && this.settings.pdfConflictPolicy !== "overwrite" && this.settings.pdfConflictPolicy !== "keep-both") {
+        this.settings.pdfConflictPolicy = "ask";
+      }
       if (isRecord(saved.fieldPropertyMapping)) {
         this.settings.fieldPropertyMapping = Object.fromEntries(Object.entries(saved.fieldPropertyMapping).filter((entry) => typeof entry[1] === "string"));
       }
@@ -6011,7 +8177,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     });
   }
   initHeaderLibraryButton() {
-    const activeView = this.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
+    const activeView = this.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
     this.removeHeaderLibraryButtons();
     if (!activeView || !activeView.file) return;
     const fileCache = this.app.metadataCache.getFileCache(activeView.file);
@@ -6024,7 +8190,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     buttonContainer.addClass("clickable-icon");
     buttonContainer.addClass("view-action");
     buttonContainer.setAttribute("aria-label", "Open Zotero Lib View");
-    (0, import_obsidian5.setIcon)(buttonContainer, "library");
+    (0, import_obsidian7.setIcon)(buttonContainer, "library");
     buttonContainer.addEventListener("click", () => {
       this.runTask(this.activateLibraryViewInTab());
     });
@@ -6086,21 +8252,81 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     await this.app.workspace.getLeaf(true).openFile(file);
   }
   async openLibraryPdf(entry) {
+    const plannedVaultPdf = findExistingVaultPdfForReference(this.app, entry.rawEntry, this.settings);
+    if (plannedVaultPdf) {
+      await this.openFileReusingLeaf(plannedVaultPdf);
+      return;
+    }
     const path = (entry.pdfPath || "").replace(/\\/g, "/");
     const absolute = /^(?:\/|[a-z]:\/|file:\/\/)/i.test(path);
-    const exact = !absolute && path && this.app.vault.getAbstractFileByPath((0, import_obsidian5.normalizePath)(path));
-    if (exact instanceof import_obsidian5.TFile && /\.pdf$/i.test(exact.path)) {
+    const exact = !absolute && path && this.app.vault.getAbstractFileByPath((0, import_obsidian7.normalizePath)(path));
+    if (exact instanceof import_obsidian7.TFile && /\.pdf$/i.test(exact.path)) {
       await this.openFileReusingLeaf(exact);
       return;
     }
-    if (absolute && !entry.pdfLink && import_obsidian5.Platform.isDesktop && await openExternalPdf(path)) return;
+    if (absolute && !entry.pdfLink && import_obsidian7.Platform.isDesktop && await openExternalPdf(path)) return;
     const file = entry.pdfName && this.app.metadataCache.getFirstLinkpathDest(entry.pdfName, "") || this.app.metadataCache.getFirstLinkpathDest(entry.citeKey + ".pdf", "");
-    if (file instanceof import_obsidian5.TFile && /\.pdf$/i.test(file.path)) {
+    if (file instanceof import_obsidian7.TFile && /\.pdf$/i.test(file.path)) {
       await this.openFileReusingLeaf(file);
     } else if (entry.pdfLink) {
       window.open(entry.pdfLink, "_blank");
+    } else if (/^https?:\/\//i.test(path)) {
+      window.open(path, "_blank");
     } else {
-      new import_obsidian5.Notice("PDF not found. Check the attachment path or Zotero link.");
+      new import_obsidian7.Notice("PDF not found. Check the attachment path or Zotero link.");
+    }
+  }
+  openPdfSyncModal(options) {
+    new PdfSyncModal(this.app, this, options).open();
+  }
+  async checkAndCopyCurrentNotePdf() {
+    const currentFile = this.app.workspace.getActiveFile();
+    if (!currentFile) {
+      new import_obsidian7.Notice("Open a literature note first");
+      return;
+    }
+    const data = await this.loadBibData();
+    if (!data) return;
+    const citeKey = parseCiteKeyFromNoteName(currentFile.name, this.settings.exportTitle + ".md");
+    const exactEntry = this.buildLibraryEntries(data).find((entry2) => entry2.notePathShort === currentFile.path);
+    const entry = (exactEntry == null ? void 0 : exactEntry.rawEntry) || data.items.find((item) => item.citationKey === citeKey);
+    if (!entry) {
+      new import_obsidian7.Notice("Cannot find this note in the library");
+      return;
+    }
+    this.openPdfSyncModal({
+      references: [entry],
+      scopeLabel: entry.citationKey || entry.title || currentFile.basename
+    });
+  }
+  async syncReferencePdfsOnNoteCreate(selectedEntry) {
+    var _a;
+    const pdfs = getPdfAttachments(selectedEntry);
+    if (pdfs.length === 0) return;
+    const { results, vaultIndex } = await inspectPdfAttachmentsForReferences(
+      this.app,
+      [selectedEntry],
+      this.settings,
+      { preferImmediateUrlCheck: true }
+    );
+    const conflicts = results.filter(
+      (item) => (item.status === "different" || item.status === "different-elsewhere") && item.selectedAction === "skip"
+    );
+    const summary = await executePdfSyncPlan(this.app, results, vaultIndex);
+    if (summary.copied > 0 || summary.overwritten > 0 || summary.keptBoth > 0) {
+      const parts = [];
+      if (summary.copied > 0) parts.push(`copied ${summary.copied}`);
+      if (summary.overwritten > 0) parts.push(`overwrote ${summary.overwritten}`);
+      if (summary.keptBoth > 0) parts.push(`saved ${summary.keptBoth} copy`);
+      new import_obsidian7.Notice(`PDF sync (${selectedEntry.citationKey}): ${parts.join(", ")}.`);
+    }
+    if (conflicts.length > 0) {
+      new import_obsidian7.Notice(
+        `PDF conflict for ${selectedEntry.citationKey}: existing Vault PDF differs from Zotero. Run "Check & Copy PDF for Current Literature Note" to inspect.`
+      );
+    }
+    if (summary.failed > 0) {
+      new import_obsidian7.Notice(`Failed to copy PDF for ${selectedEntry.citationKey}: ${((_a = summary.errors[0]) == null ? void 0 : _a.message) || "unknown error"}`);
     }
   }
   async openOrCreateLibraryEntryNote(entry) {
@@ -6218,7 +8444,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     return firstEntry.citeKey.localeCompare(secondEntry.citeKey) * directionFactor;
   }
   getLibraryTableOutputPath() {
-    return (0, import_obsidian5.normalizePath)(
+    return (0, import_obsidian7.normalizePath)(
       resolveLibraryTableOutputPath(
         this.settings.libraryTablePath,
         this.settings.exportPath
@@ -6229,7 +8455,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     const data = await this.loadBibData(silent);
     if (data == null) {
       if (!silent) {
-        new import_obsidian5.Notice(this.getDataSourceMissingMessage());
+        new import_obsidian7.Notice(this.getDataSourceMissingMessage());
       }
       return null;
     }
@@ -6251,14 +8477,14 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     }
     const existing = this.app.vault.getAbstractFileByPath(outputPath);
     let targetFile;
-    if (existing instanceof import_obsidian5.TFile) {
+    if (existing instanceof import_obsidian7.TFile) {
       await this.app.vault.modify(existing, markdown);
       targetFile = existing;
     } else {
       targetFile = await this.app.vault.create(outputPath, markdown);
     }
     if (!silent) {
-      new import_obsidian5.Notice(`Exported ${entries.length} references to ${outputPath}`);
+      new import_obsidian7.Notice(`Exported ${entries.length} references to ${outputPath}`);
     }
     return targetFile;
   }
@@ -6274,7 +8500,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   registerBibFileWatcher() {
     const scheduleImport = (file) => {
       if ((this.settings.dataSource || "bib-json") !== "bib-json") return;
-      const bibPath = (0, import_obsidian5.normalizePath)(this.settings.bibPath || "");
+      const bibPath = (0, import_obsidian7.normalizePath)(this.settings.bibPath || "");
       if (bibPath === "" || file.path !== bibPath) return;
       this.scheduleLibraryViewRefresh();
       if (this.settings.autoImportOnBibChange === true) {
@@ -6286,7 +8512,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     };
     const scheduleRefreshForReferenceNote = (file, oldPath) => {
       const tablePath = this.getLibraryTableOutputPath();
-      const exportPath = this.settings.exportPath ? (0, import_obsidian5.normalizePath)(this.settings.exportPath).replace(/^\/+|\/+$/g, "") : "";
+      const exportPath = this.settings.exportPath ? (0, import_obsidian7.normalizePath)(this.settings.exportPath).replace(/^\/+|\/+$/g, "") : "";
       const matches = [file.path, oldPath].some((path) => path && path !== tablePath && /\.md$/i.test(path) && (exportPath ? path.startsWith(exportPath + "/") : !path.includes("/")));
       if (!matches) return;
       this.scheduleLibraryViewRefresh();
@@ -6333,11 +8559,11 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       if (data == null) return;
       const updatedEntries = await this.updateLibraryEntries(data);
       if (updatedEntries.length > 0) {
-        new import_obsidian5.Notice(`Zotero Lib View auto-imported ${updatedEntries.length} updated reference(s)`);
+        new import_obsidian7.Notice(`Zotero Lib View auto-imported ${updatedEntries.length} updated reference(s)`);
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      new import_obsidian5.Notice(`Zotero Lib View auto-import failed: ${detail}`);
+      new import_obsidian7.Notice(`Zotero Lib View auto-import failed: ${detail}`);
     } finally {
       this.isAutoImportRunning = false;
     }
@@ -6353,7 +8579,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   }
   async syncExternalSourceWatcher() {
     this.closeExternalSourceWatcher();
-    if (this.settings.dataSource !== "zotero-sqlite" || !import_obsidian5.Platform.isDesktop) {
+    if (this.settings.dataSource !== "zotero-sqlite" || !import_obsidian7.Platform.isDesktop) {
       return;
     }
     try {
@@ -6395,7 +8621,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   getDataSourceMissingMessage() {
     const source = this.settings.dataSource || "bib-json";
     if (source === "zotero-sqlite") {
-      if (!import_obsidian5.Platform.isDesktop) {
+      if (!import_obsidian7.Platform.isDesktop) {
         return "Direct Zotero SQLite reading requires the desktop app. Switch Data Source to Better BibTeX JSON on mobile.";
       }
       return "Could not read Zotero SQLite database. Please check the Zotero Data Directory setting in Zotero Lib View.";
@@ -6408,21 +8634,25 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   async testCurrentDataSource() {
     const data = await this.loadBibData(false);
     if (data != null) {
-      new import_obsidian5.Notice(`Connected to ${this.getDataSourceLabel()}: loaded ${data.items.length} reference(s).`);
+      new import_obsidian7.Notice(`Connected to ${this.getDataSourceLabel()}: loaded ${data.items.length} reference(s).`);
       await this.refreshLibraryViews();
     }
   }
   async loadBibData(silent = false) {
     const source = this.settings.dataSource || "bib-json";
     if (source === "zotero-sqlite") {
-      if (!import_obsidian5.Platform.isDesktop) {
-        if (!silent) new import_obsidian5.Notice(this.getDataSourceMissingMessage());
+      if (!import_obsidian7.Platform.isDesktop) {
+        if (!silent) new import_obsidian7.Notice(this.getDataSourceMissingMessage());
         this.discoveredLibraryFields = [];
         this.discoveredSubFields = {};
         return void 0;
       }
       try {
-        const result = await readZoteroSqliteBibData(this.settings.zoteroDataDir);
+        const linkedBaseDir = (this.settings.zoteroLinkedAttachmentBaseDir || "").trim() || await detectZoteroBaseAttachmentPath(import_obsidian7.Platform.isDesktop);
+        const result = await readZoteroSqliteBibData(
+          this.settings.zoteroDataDir,
+          linkedBaseDir ? { linkedAttachmentBaseDir: linkedBaseDir } : void 0
+        );
         this.bbtCitationKeys = result.bbtCitationKeys;
         this.discoveredLibraryFields = discoverLibraryFieldNames(result.data);
         this.discoveredSubFields = discoverLibrarySubFields(result.data);
@@ -6430,7 +8660,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       } catch (error) {
         if (!silent) {
           const detail = error instanceof Error ? error.message : String(error);
-          new import_obsidian5.Notice(`Failed to read Zotero SQLite database: ${detail}`);
+          new import_obsidian7.Notice(`Failed to read Zotero SQLite database: ${detail}`);
         }
         this.bbtCitationKeys = /* @__PURE__ */ new Map();
         this.discoveredLibraryFields = [];
@@ -6441,8 +8671,8 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     if (source === "zotero-local-api") {
       try {
         const apiUrl = this.settings.zoteroLocalApiUrl || DEFAULT_ZOTERO_LOCAL_API_URL;
-        const httpGet = import_obsidian5.Platform.isDesktop ? desktopNodeHttpGet : async (url) => {
-          const response = await (0, import_obsidian5.requestUrl)({
+        const httpGet = import_obsidian7.Platform.isDesktop ? desktopNodeHttpGet : async (url) => {
+          const response = await (0, import_obsidian7.requestUrl)({
             url,
             method: "GET",
             headers: {
@@ -6457,7 +8687,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
             headers: response.headers || {}
           };
         };
-        const bbtCitationKeys = import_obsidian5.Platform.isDesktop ? await loadOptionalBbtCitationKeys(this.settings.zoteroDataDir) : /* @__PURE__ */ new Map();
+        const bbtCitationKeys = import_obsidian7.Platform.isDesktop ? await loadOptionalBbtCitationKeys(this.settings.zoteroDataDir) : /* @__PURE__ */ new Map();
         this.bbtCitationKeys = bbtCitationKeys;
         const result = await fetchZoteroLocalApiBibData(apiUrl, httpGet, bbtCitationKeys);
         this.discoveredLibraryFields = discoverLibraryFieldNames(result.data);
@@ -6466,7 +8696,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       } catch (error) {
         if (!silent) {
           const detail = error instanceof Error ? error.message : String(error);
-          new import_obsidian5.Notice(`Failed to load from Zotero Local API: ${detail}`);
+          new import_obsidian7.Notice(`Failed to load from Zotero Local API: ${detail}`);
         }
         this.bbtCitationKeys = /* @__PURE__ */ new Map();
         this.discoveredLibraryFields = [];
@@ -6478,13 +8708,13 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       const bibPath = vaultRelativePath(this.settings.bibPath);
       const exists = await this.app.vault.adapter.exists(bibPath);
       if (!exists) {
-        if (!silent) new import_obsidian5.Notice("No BetterBibTex Json file found at " + bibPath);
+        if (!silent) new import_obsidian7.Notice("No BetterBibTex Json file found at " + bibPath);
         this.bbtCitationKeys = /* @__PURE__ */ new Map();
         this.discoveredLibraryFields = [];
         this.discoveredSubFields = {};
         return void 0;
       }
-      const bbtCitationKeys = import_obsidian5.Platform.isDesktop ? await loadOptionalBbtCitationKeys(this.settings.zoteroDataDir) : /* @__PURE__ */ new Map();
+      const bbtCitationKeys = import_obsidian7.Platform.isDesktop ? await loadOptionalBbtCitationKeys(this.settings.zoteroDataDir) : /* @__PURE__ */ new Map();
       this.bbtCitationKeys = bbtCitationKeys;
       const rawdata = await this.app.vault.adapter.read(bibPath);
       const data = parseBibData(rawdata, bbtCitationKeys);
@@ -6492,7 +8722,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       this.discoveredSubFields = discoverLibrarySubFields(data);
       return data;
     } catch (e) {
-      if (!silent) new import_obsidian5.Notice("Failed to read BetterBibTex Json file");
+      if (!silent) new import_obsidian7.Notice("Failed to read BetterBibTex Json file");
       this.bbtCitationKeys = /* @__PURE__ */ new Map();
       this.discoveredLibraryFields = [];
       this.discoveredSubFields = {};
@@ -6503,9 +8733,9 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     await this.loadBibData(silent);
   }
   resolveLibraryEntryNoteFile(selectedEntry, notePathShort) {
-    const normalizedPath = (0, import_obsidian5.normalizePath)(notePathShort).replace(/^\/+/, "");
+    const normalizedPath = (0, import_obsidian7.normalizePath)(notePathShort).replace(/^\/+/, "");
     const directMatch = this.app.vault.getAbstractFileByPath(normalizedPath);
-    if (directMatch instanceof import_obsidian5.TFile) return directMatch;
+    if (directMatch instanceof import_obsidian7.TFile) return directMatch;
     return null;
   }
   buildLibraryEntries(data) {
@@ -6549,7 +8779,9 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
         const mappingProperty = fieldMappings[field] || (this.settings.fieldPropertyMapping || {})[field];
         customFieldValues[field] = formatLibraryFieldValue(selectedEntry[field], divider, mappingProperty);
       });
-      const pdfAttachment = selectedEntry.attachments.find((a) => a.contentType === "application/pdf" || a.path.toLowerCase().endsWith(".pdf"));
+      const pdfAttachment = getPdfAttachments(selectedEntry)[0];
+      const pdfPath = (pdfAttachment == null ? void 0 : pdfAttachment.path) || (pdfAttachment == null ? void 0 : pdfAttachment.url) || "";
+      const pdfName = ((pdfAttachment == null ? void 0 : pdfAttachment.filename) || (pdfAttachment == null ? void 0 : pdfAttachment.path) || "").replace(/^(?:storage|attachments):/i, "").split(/[\\/]/).pop() || "";
       entries.push({
         citeKey: selectedEntry.citationKey,
         year,
@@ -6567,8 +8799,8 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
         url: selectedEntry.url || "",
         zoteroLink: selectedEntry.select || selectedEntry.uri || "",
         pdfLink: ((pdfAttachment == null ? void 0 : pdfAttachment.select) || "").replace("select", "open-pdf"),
-        pdfPath: (pdfAttachment == null ? void 0 : pdfAttachment.path) || "",
-        pdfName: ((pdfAttachment == null ? void 0 : pdfAttachment.path) || "").split(/[\\/]/).pop() || "",
+        pdfPath,
+        pdfName,
         rawEntry: selectedEntry,
         rawData: data,
         notePathShort,
@@ -7954,6 +10186,8 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       template = templatePlain;
     } else if (this.settings.templateType === "Admonition") {
       template = templateAdmonition;
+    } else if (this.settings.templateType === "Properties") {
+      template = templateProperties;
     } else if (this.settings.templateType === "Custom") {
       template = this.settings.templateContent;
     }
@@ -8197,7 +10431,10 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
       bugout.downloadLog();
     }
     await this.writeNote(noteTitleFull, litnote, existing);
-    new import_obsidian5.Notice(`Imported ${selectedEntry.citationKey}!`);
+    if (this.settings.pdfCopyOnNoteCreate === true) {
+      await this.syncReferencePdfsOnNoteCreate(selectedEntry);
+    }
+    new import_obsidian7.Notice(`Imported ${selectedEntry.citationKey}!`);
   }
   async writeNote(path, content, original) {
     const notePath = vaultRelativePath(path);
@@ -8205,7 +10442,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     if (folder && !await this.app.vault.adapter.exists(folder)) await this.app.vault.adapter.mkdir(folder);
     const existing = this.app.vault.getAbstractFileByPath(notePath);
     const conflict = () => new Error("Note changed during import. Please retry: " + notePath);
-    if (existing instanceof import_obsidian5.TFile) {
+    if (existing instanceof import_obsidian7.TFile) {
       await this.app.vault.process(existing, (current) => {
         if (original !== void 0 && original !== current) throw conflict();
         return content;
@@ -8218,7 +10455,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
   async updateCurrentNote() {
     const currentFile = this.app.workspace.getActiveFile();
     if (!currentFile) {
-      new import_obsidian5.Notice("Open a literature note first");
+      new import_obsidian7.Notice("Open a literature note first");
       return;
     }
     const data = await this.loadBibData();
@@ -8227,13 +10464,13 @@ var ZoteroLibraryPlugin = class extends import_obsidian5.Plugin {
     const exactEntry = this.buildLibraryEntries(data).find((entry2) => entry2.notePathShort === currentFile.path);
     const entry = (exactEntry == null ? void 0 : exactEntry.rawEntry) || data.items.find((item) => item.citationKey === citeKey);
     if (!entry) {
-      new import_obsidian5.Notice("Cannot find this note in the library");
+      new import_obsidian7.Notice("Cannot find this note in the library");
       return;
     }
     await this.createNote(entry, data);
   }
   runTask(task) {
-    void task.catch((error) => new import_obsidian5.Notice(error instanceof Error ? error.message : "Operation failed"));
+    void task.catch((error) => new import_obsidian7.Notice(error instanceof Error ? error.message : "Operation failed"));
   }
 };
 function discoverLibraryFieldNames(data) {

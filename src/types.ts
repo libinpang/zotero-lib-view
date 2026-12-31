@@ -3,11 +3,39 @@ import type { TFile } from "obsidian";
 
 export type ZoteroDataSource = "bib-json" | "zotero-sqlite" | "zotero-local-api";
 
+export type PdfConflictPolicy = "ask" | "skip" | "overwrite" | "keep-both";
+
+export type ZoteroAttachmentLinkMode =
+	| "imported_file"
+	| "imported_url"
+	| "linked_file"
+	| "linked_url"
+	| "unknown";
+
+export interface ReferenceAttachment {
+	key?: string;
+	dateAdded: string;
+	dateModified: string;
+	itemType: string;
+	path: string;
+	rawPath?: string;
+	filename?: string;
+	linkMode?: ZoteroAttachmentLinkMode;
+	url?: string;
+	relations: string[];
+	select: string;
+	tags: string[];
+	title: string;
+	uri: string;
+	contentType?: string;
+}
+
 export interface ZoteroLibrarySettings {
 	dataSource: ZoteroDataSource;
 	bibPath: string;
 	zoteroDataDir: string;
 	zoteroLocalApiUrl: string;
+	zoteroLinkedAttachmentBaseDir: string;
 	autoImportOnBibChange: boolean;
 	libraryTablePath: string;
 	autoExportLibraryTable: boolean;
@@ -20,6 +48,11 @@ export interface ZoteroLibrarySettings {
 	templateType: string;
 	exportPath: string;
 	exportTitle: string;
+	pdfCopyFolder: string;
+	pdfFileNameFormat: string;
+	pdfCopyOnNoteCreate: boolean;
+	pdfConflictPolicy: PdfConflictPolicy;
+	pdfDownloadLinkedUrls: boolean;
 	missingfield: string;
 	saveManualEdits: string;
 	saveManualEditsStart: string;
@@ -134,18 +167,7 @@ export interface Reference {
 	localLibrary: string;
 	localLibraryLink: string;
 	select: string;
-	attachments: {
-		dateAdded: string;
-		dateModified: string;
-		itemType: string;
-		path: string;
-		relations: string[];
-		select: string;
-		tags: string[];
-		title: string;
-		uri: string;
-		contentType?: string; // added
-	}[];
+	attachments: ReferenceAttachment[];
 	notes: {
 		dateAdded: string;
 		dateModified: string;
