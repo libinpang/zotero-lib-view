@@ -1,5 +1,4 @@
-- Redesign the Library view header, toolbar, search controls, and table styling, and refine column resizing so the final column cleanly absorbs remaining width.
-- Add direct PDF opening from the Library view for vault PDFs, local desktop PDF attachment paths, and Zotero reader links.
-- Extract shared note filename resolution and citation key candidate lookup (native citation key, `Extra` `Citation Key:`, Better BibTeX, and item key), with note path conflict and ownership safeguards.
-- Detect note folder changes in the companion MCP server so newly created, moved, or deleted notes refresh without waiting for Zotero source changes.
-- Expand regression and Library view test coverage.
+- Add a multi-dimensional Filter popover next to the Library view search bar supporting Collection, Tag, Type, Publication, Year range, Date Added, Author (including co-authors), and status parameters (Obsidian Note, PDF, Zotero Notes, DOI), with removable active filter chips.
+- Enable text selection and copying across the Library view while preventing accidental PDF or note opens when drag-selecting inside table links.
+- Polish Library view toolbar button styling, accessibility attributes, and responsive layout.
+- Update transitive dev dependencies to resolve `npm audit` findings and expand Library view filter regression tests.
