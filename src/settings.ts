@@ -197,8 +197,8 @@ export class SettingTab extends PluginSettingTab {
                     },
                     {
                         name: "Update Existing/All Notes",
-                        desc: "Choose whether Update Library only refreshes existing Obsidian notes or also creates new notes for references missing from the vault.",
-                        aliases: ["update library", "sync notes"],
+                        desc: "Choose whether 'Sync / Update All Literature Notes' only updates existing Obsidian notes or also creates new notes for references missing from the vault.",
+                        aliases: ["update library", "sync notes", "sync all literature notes"],
                         control: {
                             type: "dropdown",
                             key: "updateLibrary",
@@ -220,6 +220,15 @@ export class SettingTab extends PluginSettingTab {
                                 }));
                         },
                     },
+                ],
+            },
+            {
+                type: "group",
+                heading: "Attachments",
+                cls: "zotero-settings-section",
+                items: [
+                    this.pdfAttachmentsPage(),
+                    this.extractedImagesPage(),
                 ],
             },
             {
@@ -271,15 +280,6 @@ export class SettingTab extends PluginSettingTab {
                         },
                     },
                     this.noteFormattingPage(),
-                ],
-            },
-            {
-                type: "group",
-                heading: "Attachments",
-                cls: "zotero-settings-section",
-                items: [
-                    this.pdfAttachmentsPage(),
-                    this.extractedImagesPage(),
                 ],
             },
             {
@@ -429,6 +429,25 @@ export class SettingTab extends PluginSettingTab {
             items: [
                 {
                     type: "group",
+                    heading: "Consistency Check & Batch Copy",
+                    cls: "zotero-settings-section",
+                    items: [
+                        {
+                            name: "Check & Sync PDF Attachments",
+                            desc: "Scan Zotero PDF attachments, check whether each PDF already exists in your vault and matches (SHA-256), and multi-select PDFs to copy or update.",
+                            render: setting => {
+                                setting.addButton(button => button
+                                    .setButtonText("Check & Sync PDFs")
+                                    .setCta()
+                                    .onClick(() => {
+                                        this.plugin.openPdfSyncModal();
+                                    }));
+                            },
+                        },
+                    ],
+                },
+                {
+                    type: "group",
                     heading: "Vault Destination & Sync",
                     cls: "zotero-settings-section",
                     items: [
@@ -495,25 +514,6 @@ export class SettingTab extends PluginSettingTab {
                                 type: "text",
                                 key: "zoteroLinkedAttachmentBaseDir",
                                 placeholder: "Auto-detect from Zotero prefs.js",
-                            },
-                        },
-                    ],
-                },
-                {
-                    type: "group",
-                    heading: "Consistency Check & Batch Copy",
-                    cls: "zotero-settings-section",
-                    items: [
-                        {
-                            name: "Check & Sync PDF Attachments",
-                            desc: "Scan Zotero PDF attachments, check whether each PDF already exists in your vault and matches (SHA-256), and copy missing or updated PDFs.",
-                            render: setting => {
-                                setting.addButton(button => button
-                                    .setButtonText("Check & Sync PDFs")
-                                    .setCta()
-                                    .onClick(() => {
-                                        this.plugin.openPdfSyncModal();
-                                    }));
                             },
                         },
                     ],

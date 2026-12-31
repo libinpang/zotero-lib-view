@@ -53,14 +53,17 @@ assert.deepEqual(
     Array.from(topGroups.map(g => g.heading)),
     [
         'Data Source & Sync',
-        'Literature Notes & Templates',
         'Attachments',
+        'Literature Notes & Templates',
         'PDF Annotations & Formatting',
         'Library View & AI Integration',
         'Advanced',
     ],
     'Top-level settings should be cleanly organized into 6 logical categories',
 );
+assert.equal(topGroups[1].items.length, 2, 'Attachments group should contain only PDF Attachments and Extracted Images sub-pages');
+const pdfPage = pages.find(p => p.name === 'PDF Attachments');
+assert.equal(pdfPage.items[0].heading, 'Consistency Check & Batch Copy', 'Consistency Check & Batch Copy should appear first in PDF Attachments');
 assert.equal(pages.length, 9, 'Detailed sections should be organized into 9 navigable sub-pages');
 for (const page of pages) {
     assert.ok(page.name && page.desc, `Page ${page.name} must have name and desc`);

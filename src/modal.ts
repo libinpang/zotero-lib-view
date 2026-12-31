@@ -42,7 +42,7 @@ export class UpdateLibraryModal extends Modal {
             const data = await this.plugin.loadBibData();
             if (!data) return;
             const entries = await this.plugin.updateLibraryEntries(data);
-            new Notice(`Updated ${entries.length} entries`);
+            new Notice(`Updated ${entries.length} literature note(s)`);
         } finally { this.close(); }
     }
 }

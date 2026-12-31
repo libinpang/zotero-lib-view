@@ -154,7 +154,7 @@ export class ZoteroLibraryView extends ItemView {
 	}
 
 	getDisplayText() {
-		return "Zotero Lib View";
+		return "Zotero Library";
 	}
 
 	getIcon() {
@@ -215,7 +215,7 @@ export class ZoteroLibraryView extends ItemView {
 		const identity = header.createDiv({ cls: "zotero-library-identity" });
 		setIcon(identity.createSpan({ cls: "zotero-library-logo" }), "library");
 		const titleWrap = identity.createDiv({ cls: "zotero-library-title-wrap" });
-		titleWrap.createEl("h2", { text: "Zotero Lib View" });
+		titleWrap.createEl("h2", { text: "Zotero Library" });
 		const source = this.plugin.getDataSourceLabel();
 		titleWrap.createEl("p", { text: source, attr: { title: source } });
 
@@ -1114,11 +1114,11 @@ export class ZoteroLibraryView extends ItemView {
 							});
 
 							const copyPdfButton = actionsWrap.createEl("button", {
-								text: "Copy PDF",
+								text: "Sync PDF",
 								attr: {
 									type: "button",
-									title: "Check if PDF is in Vault & consistent, then copy from Zotero",
-									"aria-label": `Check and copy PDF for ${entry.citeKey}`,
+									title: "Check if PDF is in Vault & consistent, then sync from Zotero",
+									"aria-label": `Check and sync PDF for ${entry.citeKey}`,
 								},
 							});
 							copyPdfButton.addEventListener("click", () => {
@@ -1244,12 +1244,20 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			},
 		});
 
-		//Add Command to Select a single Entry from Bib file via SQL
+		//Add Command to batch create/update modified literature notes from Zotero
 		this.addCommand({
 			id: "updateLibrary-modal",
-			name: "Update Library",
+			name: "Sync / Update All Literature Notes",
 			callback: () => {
 				new UpdateLibraryModal(this.app, this).open();
+			},
+		});
+
+		this.addCommand({
+			id: "refresh-library-view",
+			name: "Refresh Library View",
+			callback: () => {
+				this.runTask(this.refreshLibraryViewCommand());
 			},
 		});
 
@@ -1301,7 +1309,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			},
 		});
 
-		this.addRibbonIcon("library", "Open Library", () => {
+		this.addRibbonIcon("library", "Open Zotero Library", () => {
 			this.runTask(this.activateLibraryViewInTab());
 		});
 
@@ -1428,7 +1436,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 		buttonContainer.id = ZOTERO_LIBRARY_HEADER_BUTTON_ID;
 		buttonContainer.addClass("clickable-icon");
 		buttonContainer.addClass("view-action");
-		buttonContainer.setAttribute("aria-label", "Open Zotero Lib View");
+		buttonContainer.setAttribute("aria-label", "Open Zotero Library");
 		setIcon(buttonContainer, "library");
 		buttonContainer.addEventListener("click", () => {
 			this.runTask(this.activateLibraryViewInTab());
@@ -1601,6 +1609,13 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				await leaf.view.renderLibrary();
 			}
 		}
+	}
+
+	async refreshLibraryViewCommand() {
+		const data = await this.loadBibData(false);
+		if (data == null) return;
+		await this.refreshLibraryViews();
+		new Notice(`Refreshed Zotero Library (${data.items.length} references)`);
 	}
 
 	syncLibraryViewColumnWidths(sourceView?: ZoteroLibraryView) {

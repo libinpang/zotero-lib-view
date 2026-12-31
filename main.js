@@ -4678,6 +4678,18 @@ function availableActionsForItem(item) {
   }
   return null;
 }
+function defaultCheckedActionForItem(item, rememberedAction) {
+  const options = availableActionsForItem(item);
+  if (!options) return "skip";
+  if (rememberedAction && rememberedAction !== "skip" && options.some((o) => o.value === rememberedAction)) {
+    return rememberedAction;
+  }
+  if (item.recommendedAction !== "skip" && options.some((o) => o.value === item.recommendedAction)) {
+    return item.recommendedAction;
+  }
+  const firstActive = options.find((o) => o.value !== "skip");
+  return firstActive ? firstActive.value : "skip";
+}
 var PdfSyncModal = class extends import_obsidian4.Modal {
   constructor(app, plugin, options = {}) {
     super(app);
@@ -4688,10 +4700,13 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
     this.busy = false;
     this.cancelSignal = { aborted: false };
     this.isClosed = false;
+    this.rememberedActions = /* @__PURE__ */ new Map();
+    this.lastToggledVisibleIndex = null;
     this.progressEl = null;
     this.progressTextEl = null;
     this.summaryEl = null;
     this.controlsEl = null;
+    this.selectionBarEl = null;
     this.listEl = null;
     this.applyBtnEl = null;
     this.recheckBtnEl = null;
@@ -4731,6 +4746,7 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
     });
     this.summaryEl = contentEl.createDiv({ cls: "zotero-pdf-sync-summary" });
     this.controlsEl = contentEl.createDiv({ cls: "zotero-pdf-sync-controls" });
+    this.selectionBarEl = contentEl.createDiv({ cls: "zotero-pdf-sync-selection-bar" });
     this.listEl = contentEl.createDiv({ cls: "zotero-pdf-sync-list" });
     const footer = contentEl.createDiv({ cls: "zotero-pdf-sync-footer" });
     const leftFooter = footer.createDiv({ cls: "zotero-pdf-sync-footer-left" });
@@ -4744,7 +4760,7 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
     const closeBtn = rightFooter.createEl("button", { text: "Close", attr: { type: "button" } });
     closeBtn.addEventListener("click", () => this.close());
     this.applyBtnEl = rightFooter.createEl("button", {
-      text: "Copy / Sync (0)",
+      text: "Copy / Sync Selected (0)",
       cls: "mod-cta",
       attr: { type: "button" }
     });
@@ -4768,17 +4784,49 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
     }
     this.updateApplyButton();
   }
+  getVisibleItems() {
+    const q = this.searchQuery.trim().toLowerCase();
+    return this.results.filter((item) => {
+      if (!matchesTab(item, this.activeTab)) return false;
+      if (!q) return true;
+      const haystack = `${item.citeKey} ${item.title} ${item.attachmentTitle} ${item.targetPath} ${item.existingVaultPath || ""} ${item.sourceDisplay}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }
+  isItemActionable(item) {
+    return availableActionsForItem(item) !== null;
+  }
+  isItemSelected(item) {
+    return item.selectedAction !== "skip";
+  }
+  setItemSelected(item, selected) {
+    if (!this.isItemActionable(item)) return;
+    if (selected) {
+      const nextAction = defaultCheckedActionForItem(item, this.rememberedActions.get(item.id));
+      item.selectedAction = nextAction;
+      if (nextAction !== "skip") {
+        this.rememberedActions.set(item.id, nextAction);
+      }
+    } else {
+      if (item.selectedAction !== "skip") {
+        this.rememberedActions.set(item.id, item.selectedAction);
+      }
+      item.selectedAction = "skip";
+    }
+  }
   countPendingActions() {
     return this.results.filter((item) => item.selectedAction !== "skip").length;
   }
   updateApplyButton() {
     if (!this.applyBtnEl) return;
     const count = this.countPendingActions();
-    this.applyBtnEl.setText(count > 0 ? `Copy / Sync (${count})` : "Nothing to Copy");
+    this.applyBtnEl.setText(count > 0 ? `Copy / Sync Selected (${count})` : "Select PDFs to Copy");
     this.applyBtnEl.disabled = this.busy || count === 0;
   }
   async runInspection() {
     this.cancelSignal = { aborted: false };
+    this.lastToggledVisibleIndex = null;
+    this.rememberedActions.clear();
     this.setBusy(true, "Loading Zotero library\u2026");
     try {
       let references = this.options.references;
@@ -4862,13 +4910,20 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
     for (const item of this.results) {
       if (item.status === "different" || item.status === "different-elsewhere") {
         item.selectedAction = action;
+        if (action !== "skip") {
+          this.rememberedActions.set(item.id, action);
+        }
       }
     }
-    this.renderResults();
+    this.renderSelectionAndList();
   }
   renderResults() {
     this.renderSummary();
     this.renderControls();
+    this.renderSelectionAndList();
+  }
+  renderSelectionAndList() {
+    this.renderSelectionBar();
     this.renderList();
     this.updateApplyButton();
   }
@@ -4898,6 +4953,7 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
       el.createDiv({ cls: "zotero-pdf-sync-stat-label", text: card.label });
       el.addEventListener("click", () => {
         this.activeTab = this.activeTab === card.tab ? "all" : card.tab;
+        this.lastToggledVisibleIndex = null;
         this.renderResults();
       });
     }
@@ -4921,6 +4977,7 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
       });
       btn.addEventListener("click", () => {
         this.activeTab = tab.id;
+        this.lastToggledVisibleIndex = null;
         this.renderResults();
       });
     }
@@ -4933,7 +4990,8 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
     searchInput.value = this.searchQuery;
     searchInput.addEventListener("input", () => {
       this.searchQuery = searchInput.value;
-      this.renderList();
+      this.lastToggledVisibleIndex = null;
+      this.renderSelectionAndList();
     });
     const hasConflicts = this.results.some((r) => r.status === "different" || r.status === "different-elsewhere");
     if (hasConflicts) {
@@ -4950,32 +5008,124 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
       }
     }
   }
+  renderSelectionBar() {
+    if (!this.selectionBarEl) return;
+    this.selectionBarEl.empty();
+    const totalActionable = this.results.filter((item) => this.isItemActionable(item));
+    if (this.results.length === 0 || totalActionable.length === 0) {
+      this.selectionBarEl.hidden = true;
+      return;
+    }
+    this.selectionBarEl.hidden = false;
+    const visibleItems = this.getVisibleItems();
+    const visibleActionable = visibleItems.filter((item) => this.isItemActionable(item));
+    const visibleSelectedCount = visibleActionable.filter((item) => this.isItemSelected(item)).length;
+    const totalSelectedCount = this.countPendingActions();
+    const leftWrap = this.selectionBarEl.createEl("label", { cls: "zotero-pdf-sync-select-all" });
+    const masterCheckbox = leftWrap.createEl("input", {
+      type: "checkbox",
+      attr: { "aria-label": "Select all visible PDF attachments" }
+    });
+    masterCheckbox.disabled = visibleActionable.length === 0;
+    masterCheckbox.checked = visibleActionable.length > 0 && visibleSelectedCount === visibleActionable.length;
+    masterCheckbox.indeterminate = visibleSelectedCount > 0 && visibleSelectedCount < visibleActionable.length;
+    masterCheckbox.addEventListener("change", () => {
+      const shouldSelect = masterCheckbox.checked;
+      for (const item of visibleActionable) {
+        this.setItemSelected(item, shouldSelect);
+      }
+      this.renderSelectionAndList();
+    });
+    const countText = visibleItems.length === this.results.length ? `Selected ${totalSelectedCount} of ${totalActionable.length} (Shift+click for range)` : `Selected ${totalSelectedCount} total \xB7 ${visibleSelectedCount}/${visibleActionable.length} shown`;
+    leftWrap.createSpan({ cls: "zotero-pdf-sync-select-count", text: countText });
+    const actionsWrap = this.selectionBarEl.createDiv({ cls: "zotero-pdf-sync-selection-actions" });
+    const selectVisibleBtn = actionsWrap.createEl("button", {
+      text: visibleItems.length === this.results.length ? "Select All" : "Select Visible",
+      attr: { type: "button" }
+    });
+    selectVisibleBtn.disabled = visibleActionable.length === 0 || visibleSelectedCount === visibleActionable.length;
+    selectVisibleBtn.addEventListener("click", () => {
+      for (const item of visibleActionable) {
+        this.setItemSelected(item, true);
+      }
+      this.renderSelectionAndList();
+    });
+    const missingCount = this.results.filter((item) => item.status === "missing").length;
+    if (missingCount > 0) {
+      const selectMissingBtn = actionsWrap.createEl("button", {
+        text: "Missing Only",
+        attr: { type: "button" }
+      });
+      selectMissingBtn.addEventListener("click", () => {
+        for (const item of this.results) {
+          this.setItemSelected(item, item.status === "missing");
+        }
+        this.renderSelectionAndList();
+      });
+    }
+    const clearBtn = actionsWrap.createEl("button", {
+      text: "Clear Selection",
+      attr: { type: "button" }
+    });
+    clearBtn.disabled = totalSelectedCount === 0;
+    clearBtn.addEventListener("click", () => {
+      for (const item of this.results) {
+        this.setItemSelected(item, false);
+      }
+      this.renderSelectionAndList();
+    });
+  }
   renderList() {
-    if (!this.listEl) return;
-    this.listEl.empty();
+    const listEl = this.listEl;
+    if (!listEl) return;
+    listEl.empty();
     if (this.results.length === 0) {
-      this.listEl.createDiv({
+      listEl.createDiv({
         cls: "zotero-pdf-sync-empty",
         text: "No PDF attachments were found for the selected Zotero reference(s)."
       });
       return;
     }
-    const q = this.searchQuery.trim().toLowerCase();
-    const visible = this.results.filter((item) => {
-      if (!matchesTab(item, this.activeTab)) return false;
-      if (!q) return true;
-      const haystack = `${item.citeKey} ${item.title} ${item.attachmentTitle} ${item.targetPath} ${item.existingVaultPath || ""} ${item.sourceDisplay}`.toLowerCase();
-      return haystack.includes(q);
-    });
+    const visible = this.getVisibleItems();
     if (visible.length === 0) {
-      this.listEl.createDiv({
+      listEl.createDiv({
         cls: "zotero-pdf-sync-empty",
         text: "No PDF attachments match the current filter."
       });
       return;
     }
-    for (const item of visible) {
-      const row = this.listEl.createDiv({ cls: `zotero-pdf-sync-item is-${statusMeta(item.status).tone}` });
+    visible.forEach((item, visibleIndex) => {
+      const options = availableActionsForItem(item);
+      const actionable = options !== null;
+      const selected = actionable && this.isItemSelected(item);
+      const row = listEl.createDiv({
+        cls: `zotero-pdf-sync-item is-${statusMeta(item.status).tone}${selected ? " is-selected" : ""}`
+      });
+      const checkboxWrap = row.createDiv({ cls: "zotero-pdf-sync-checkbox-wrap" });
+      const checkbox = checkboxWrap.createEl("input", {
+        type: "checkbox",
+        attr: {
+          "aria-label": `Select ${item.citeKey || item.attachmentTitle}`
+        }
+      });
+      checkbox.checked = selected;
+      checkbox.disabled = !actionable;
+      if (actionable) {
+        checkbox.addEventListener("click", (event) => {
+          const nextChecked = checkbox.checked;
+          if (event.shiftKey && this.lastToggledVisibleIndex !== null) {
+            const start = Math.min(this.lastToggledVisibleIndex, visibleIndex);
+            const end = Math.max(this.lastToggledVisibleIndex, visibleIndex);
+            for (let idx = start; idx <= end; idx++) {
+              this.setItemSelected(visible[idx], nextChecked);
+            }
+          } else {
+            this.setItemSelected(item, nextChecked);
+          }
+          this.lastToggledVisibleIndex = visibleIndex;
+          this.renderSelectionAndList();
+        });
+      }
       const mainCol = row.createDiv({ cls: "zotero-pdf-sync-item-main" });
       const topLine = mainCol.createDiv({ cls: "zotero-pdf-sync-item-top" });
       topLine.createSpan({ cls: "zotero-pdf-sync-citekey", text: item.citeKey || "(No CiteKey)" });
@@ -5023,7 +5173,6 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
         mainCol.createDiv({ cls: "zotero-pdf-sync-error", text: `Error: ${item.executionMessage}` });
       }
       const actionCol = row.createDiv({ cls: "zotero-pdf-sync-item-action" });
-      const options = availableActionsForItem(item);
       if (options) {
         const select = actionCol.createEl("select", {
           attr: { "aria-label": `Action for ${item.citeKey || item.attachmentTitle}` }
@@ -5033,14 +5182,18 @@ var PdfSyncModal = class extends import_obsidian4.Modal {
         }
         select.value = item.selectedAction;
         select.addEventListener("change", () => {
-          item.selectedAction = select.value;
-          this.updateApplyButton();
+          const nextAction = select.value;
+          item.selectedAction = nextAction;
+          if (nextAction !== "skip") {
+            this.rememberedActions.set(item.id, nextAction);
+          }
+          this.renderSelectionAndList();
         });
       } else {
         const readonlyText = item.executionState === "copied" ? "Copied" : item.executionState === "overwritten" ? "Overwritten" : item.executionState === "kept-both" ? "Saved Copy" : item.status === "unresolved" ? "Unavailable" : "Up to date";
         actionCol.createSpan({ cls: "zotero-pdf-sync-readonly-action", text: readonlyText });
       }
-    }
+    });
   }
 };
 
@@ -5848,7 +6001,7 @@ var UpdateLibraryModal = class extends import_obsidian5.Modal {
       const data = await this.plugin.loadBibData();
       if (!data) return;
       const entries = await this.plugin.updateLibraryEntries(data);
-      new import_obsidian5.Notice(`Updated ${entries.length} entries`);
+      new import_obsidian5.Notice(`Updated ${entries.length} literature note(s)`);
     } finally {
       this.close();
     }
@@ -6055,8 +6208,8 @@ var SettingTab = class extends import_obsidian6.PluginSettingTab {
           },
           {
             name: "Update Existing/All Notes",
-            desc: "Choose whether Update Library only refreshes existing Obsidian notes or also creates new notes for references missing from the vault.",
-            aliases: ["update library", "sync notes"],
+            desc: "Choose whether 'Sync / Update All Literature Notes' only updates existing Obsidian notes or also creates new notes for references missing from the vault.",
+            aliases: ["update library", "sync notes", "sync all literature notes"],
             control: {
               type: "dropdown",
               key: "updateLibrary",
@@ -6075,6 +6228,15 @@ var SettingTab = class extends import_obsidian6.PluginSettingTab {
               }));
             }
           }
+        ]
+      },
+      {
+        type: "group",
+        heading: "Attachments",
+        cls: "zotero-settings-section",
+        items: [
+          this.pdfAttachmentsPage(),
+          this.extractedImagesPage()
         ]
       },
       {
@@ -6126,15 +6288,6 @@ var SettingTab = class extends import_obsidian6.PluginSettingTab {
             }
           },
           this.noteFormattingPage()
-        ]
-      },
-      {
-        type: "group",
-        heading: "Attachments",
-        cls: "zotero-settings-section",
-        items: [
-          this.pdfAttachmentsPage(),
-          this.extractedImagesPage()
         ]
       },
       {
@@ -6282,6 +6435,22 @@ var SettingTab = class extends import_obsidian6.PluginSettingTab {
       items: [
         {
           type: "group",
+          heading: "Consistency Check & Batch Copy",
+          cls: "zotero-settings-section",
+          items: [
+            {
+              name: "Check & Sync PDF Attachments",
+              desc: "Scan Zotero PDF attachments, check whether each PDF already exists in your vault and matches (SHA-256), and multi-select PDFs to copy or update.",
+              render: (setting) => {
+                setting.addButton((button) => button.setButtonText("Check & Sync PDFs").setCta().onClick(() => {
+                  this.plugin.openPdfSyncModal();
+                }));
+              }
+            }
+          ]
+        },
+        {
+          type: "group",
           heading: "Vault Destination & Sync",
           cls: "zotero-settings-section",
           items: [
@@ -6348,22 +6517,6 @@ var SettingTab = class extends import_obsidian6.PluginSettingTab {
                 type: "text",
                 key: "zoteroLinkedAttachmentBaseDir",
                 placeholder: "Auto-detect from Zotero prefs.js"
-              }
-            }
-          ]
-        },
-        {
-          type: "group",
-          heading: "Consistency Check & Batch Copy",
-          cls: "zotero-settings-section",
-          items: [
-            {
-              name: "Check & Sync PDF Attachments",
-              desc: "Scan Zotero PDF attachments, check whether each PDF already exists in your vault and matches (SHA-256), and copy missing or updated PDFs.",
-              render: (setting) => {
-                setting.addButton((button) => button.setButtonText("Check & Sync PDFs").setCta().onClick(() => {
-                  this.plugin.openPdfSyncModal();
-                }));
               }
             }
           ]
@@ -7071,7 +7224,7 @@ var ZoteroLibraryView = class extends import_obsidian7.ItemView {
     return ZOTERO_LIBRARY_VIEW_TYPE;
   }
   getDisplayText() {
-    return "Zotero Lib View";
+    return "Zotero Library";
   }
   getIcon() {
     return "library";
@@ -7122,7 +7275,7 @@ var ZoteroLibraryView = class extends import_obsidian7.ItemView {
     const identity = header.createDiv({ cls: "zotero-library-identity" });
     (0, import_obsidian7.setIcon)(identity.createSpan({ cls: "zotero-library-logo" }), "library");
     const titleWrap = identity.createDiv({ cls: "zotero-library-title-wrap" });
-    titleWrap.createEl("h2", { text: "Zotero Lib View" });
+    titleWrap.createEl("h2", { text: "Zotero Library" });
     const source = this.plugin.getDataSourceLabel();
     titleWrap.createEl("p", { text: source, attr: { title: source } });
     const status = container.createDiv({ cls: "zotero-library-empty", text: "Loading library\u2026", attr: { role: "status" } });
@@ -7941,11 +8094,11 @@ var ZoteroLibraryView = class extends import_obsidian7.ItemView {
                 openEntryPdf(entry);
               });
               const copyPdfButton = actionsWrap.createEl("button", {
-                text: "Copy PDF",
+                text: "Sync PDF",
                 attr: {
                   type: "button",
-                  title: "Check if PDF is in Vault & consistent, then copy from Zotero",
-                  "aria-label": `Check and copy PDF for ${entry.citeKey}`
+                  title: "Check if PDF is in Vault & consistent, then sync from Zotero",
+                  "aria-label": `Check and sync PDF for ${entry.citeKey}`
                 }
               });
               copyPdfButton.addEventListener("click", () => {
@@ -8037,9 +8190,16 @@ var ZoteroLibraryPlugin = class extends import_obsidian7.Plugin {
     });
     this.addCommand({
       id: "updateLibrary-modal",
-      name: "Update Library",
+      name: "Sync / Update All Literature Notes",
       callback: () => {
         new UpdateLibraryModal(this.app, this).open();
+      }
+    });
+    this.addCommand({
+      id: "refresh-library-view",
+      name: "Refresh Library View",
+      callback: () => {
+        this.runTask(this.refreshLibraryViewCommand());
       }
     });
     this.addCommand({
@@ -8084,7 +8244,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian7.Plugin {
         this.runTask(this.checkAndCopyCurrentNotePdf());
       }
     });
-    this.addRibbonIcon("library", "Open Library", () => {
+    this.addRibbonIcon("library", "Open Zotero Library", () => {
       this.runTask(this.activateLibraryViewInTab());
     });
     this.registerObsidianProtocolHandler("zotero-library", async (params) => {
@@ -8189,7 +8349,7 @@ var ZoteroLibraryPlugin = class extends import_obsidian7.Plugin {
     buttonContainer.id = ZOTERO_LIBRARY_HEADER_BUTTON_ID;
     buttonContainer.addClass("clickable-icon");
     buttonContainer.addClass("view-action");
-    buttonContainer.setAttribute("aria-label", "Open Zotero Lib View");
+    buttonContainer.setAttribute("aria-label", "Open Zotero Library");
     (0, import_obsidian7.setIcon)(buttonContainer, "library");
     buttonContainer.addEventListener("click", () => {
       this.runTask(this.activateLibraryViewInTab());
@@ -8344,6 +8504,12 @@ var ZoteroLibraryPlugin = class extends import_obsidian7.Plugin {
         await leaf.view.renderLibrary();
       }
     }
+  }
+  async refreshLibraryViewCommand() {
+    const data = await this.loadBibData(false);
+    if (data == null) return;
+    await this.refreshLibraryViews();
+    new import_obsidian7.Notice(`Refreshed Zotero Library (${data.items.length} references)`);
   }
   syncLibraryViewColumnWidths(sourceView) {
     const leaves = this.app.workspace.getLeavesOfType(ZOTERO_LIBRARY_VIEW_TYPE);

@@ -1404,6 +1404,73 @@ body.zotero-library-col-resizing * {
   height: auto;
 }
 
+.zotero-pdf-sync-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  font-size: var(--font-ui-smaller);
+}
+
+.zotero-pdf-sync-selection-bar[hidden] {
+  display: none;
+}
+
+.zotero-pdf-sync-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--text-normal);
+  font-weight: 550;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.zotero-pdf-sync-select-all input[type="checkbox"],
+.zotero-pdf-sync-checkbox-wrap input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+}
+
+.zotero-pdf-sync-checkbox-wrap input[type="checkbox"]:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.zotero-pdf-sync-select-count {
+  color: var(--text-muted);
+}
+
+.zotero-pdf-sync-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.zotero-pdf-sync-selection-actions button {
+  font-size: var(--font-ui-smaller);
+  padding: 2px 8px;
+  height: auto;
+}
+
+.zotero-pdf-sync-checkbox-wrap {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding-top: 3px;
+}
+
+.zotero-pdf-sync-item.is-selected {
+  border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+  background: color-mix(in srgb, var(--interactive-accent) 5%, var(--background-primary));
+}
+
 .zotero-pdf-sync-list {
   flex: 1 1 auto;
   overflow-y: auto;
