@@ -175,6 +175,7 @@ export interface LibraryEntry {
 	tags: string;
 	tagsArray: string[];
 	collections: string;
+	collectionsArray?: string[];
 	parentCollections: string;
 	dateAdded: string;
 	dateAddedShort: string;

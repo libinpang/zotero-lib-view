@@ -3,6 +3,18 @@ import { DebugLog } from "./debug-log";
 import { parseBibData, isRecord, createAnnotationElements, resolveCitationKey } from "./bib-data";
 import { copyExternalImage, openExternalPdf } from "./desktop-files";
 import {
+	buildLibraryFilterOptions,
+	clearLibraryFilterChip,
+	createDefaultLibraryFilterState,
+	FILTER_NONE_VALUE,
+	filterLibraryEntries,
+	getActiveLibraryFilterChips,
+	type AddedRangeFilter,
+	type LibraryFilterOption,
+	type LibraryFilterState,
+	type TriStateFilter,
+} from "./library-filter";
+import {
 	clampLibraryColumnWidth,
 	estimateLibraryColumnWidths,
 	MAX_LIBRARY_COLUMN_WIDTH,
@@ -95,12 +107,25 @@ const LEGACY_LIBRARY_COLUMN_MAP: Record<string, string> = {
 	"dateAdded|Added": "Added",
 };
 
+function hasSelectedTextIn(element: Node): boolean {
+	const win = element.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : null);
+	const selection = win?.getSelection?.();
+	if (!selection || selection.isCollapsed || selection.toString().length === 0) {
+		return false;
+	}
+	return typeof selection.containsNode === "function" ? selection.containsNode(element, true) : true;
+}
+
+let nextLibraryFilterPopoverId = 0;
+
 export class ZoteroLibraryView extends ItemView {
 	private searchQuery = "";
+	private filterState: LibraryFilterState = createDefaultLibraryFilterState();
 	plugin: ZoteroLibraryPlugin;
 	sortColumn: string;
 	sortDirection: "asc" | "desc";
 	activeResizeCleanup: (() => void) | null;
+	activeFilterPopoverCleanup: (() => void) | null;
 	resizeObserver: ResizeObserver | null;
 	syncColumnWidthsFn: (() => void) | null;
 
@@ -110,6 +135,7 @@ export class ZoteroLibraryView extends ItemView {
 		this.sortColumn = this.plugin.normalizeLibraryColumn(this.plugin.settings.libraryViewSortColumn || "Added");
 		this.sortDirection = this.plugin.settings.libraryViewSortDirection || "desc";
 		this.activeResizeCleanup = null;
+		this.activeFilterPopoverCleanup = null;
 		this.resizeObserver = null;
 		this.syncColumnWidthsFn = null;
 	}
@@ -132,6 +158,7 @@ export class ZoteroLibraryView extends ItemView {
 
 	async onClose() {
 		this.cleanupActiveResize();
+		this.cleanupFilterPopover();
 		this.cleanupResizeObserver();
 		this.syncColumnWidthsFn = null;
 	}
@@ -140,6 +167,14 @@ export class ZoteroLibraryView extends ItemView {
 		if (this.activeResizeCleanup != null) {
 			const cleanup = this.activeResizeCleanup;
 			this.activeResizeCleanup = null;
+			cleanup();
+		}
+	}
+
+	cleanupFilterPopover() {
+		if (this.activeFilterPopoverCleanup != null) {
+			const cleanup = this.activeFilterPopoverCleanup;
+			this.activeFilterPopoverCleanup = null;
 			cleanup();
 		}
 	}
@@ -159,6 +194,7 @@ export class ZoteroLibraryView extends ItemView {
 
 	async renderLibrary() {
 		this.cleanupActiveResize();
+		this.cleanupFilterPopover();
 		this.cleanupResizeObserver();
 		this.syncColumnWidthsFn = null;
 
@@ -184,6 +220,7 @@ export class ZoteroLibraryView extends ItemView {
 		status.remove();
 
 		const entries = this.plugin.buildLibraryEntries(data);
+		const filterOptions = buildLibraryFilterOptions(entries);
 		const toolbar = header.createDiv({ cls: "zotero-library-toolbar" });
 		const searchGroup = toolbar.createDiv({ cls: "zotero-library-search-group" });
 		const search = searchGroup.createDiv({ cls: "zotero-library-search" });
@@ -194,19 +231,37 @@ export class ZoteroLibraryView extends ItemView {
 			attr: { "aria-label": "Search library" },
 		});
 		searchInput.value = this.searchQuery;
+
+		const filterPopoverId = `zlv-filter-popover-${++nextLibraryFilterPopoverId}`;
+		const filterButton = searchGroup.createEl("button", {
+			cls: "zotero-library-filter-button",
+			attr: {
+				type: "button",
+				"aria-label": "Filter library",
+				"aria-expanded": "false",
+				"aria-controls": filterPopoverId,
+			},
+		});
+		setIcon(filterButton.createSpan({ cls: "zotero-library-filter-icon", attr: { "aria-hidden": "true" } }), "filter");
+		filterButton.createSpan({ cls: "zotero-library-filter-label", text: "Filter" });
+		const filterBadge = filterButton.createSpan({ cls: "zotero-library-filter-badge" });
+		filterBadge.hidden = true;
+
 		const resultCount = searchGroup.createSpan({ cls: "zotero-library-count", attr: { role: "status" } });
 		const controls = toolbar.createDiv({ cls: "zotero-library-controls" });
 		const resetWidthsButton = controls.createEl("button", {
 			text: "Reset Widths",
+			attr: { type: "button" },
 		});
-		setIcon(resetWidthsButton.createSpan(), "columns-3");
+		setIcon(resetWidthsButton.createSpan({ attr: { "aria-hidden": "true" } }), "columns-3");
 		resetWidthsButton.setAttr("aria-label", "Reset all Library View column widths to default");
 		resetWidthsButton.hidden = true;
 
 		const refreshButton = controls.createEl("button", {
 			text: "Refresh",
+			attr: { type: "button" },
 		});
-		setIcon(refreshButton.createSpan(), "refresh-cw");
+		setIcon(refreshButton.createSpan({ attr: { "aria-hidden": "true" } }), "refresh-cw");
 		refreshButton.setAttr("aria-label", "Reload library from the configured Zotero data source");
 		refreshButton.addEventListener("click", () => {
 			this.plugin.runTask(this.renderLibrary());
@@ -215,12 +270,291 @@ export class ZoteroLibraryView extends ItemView {
 		const exportTableButton = controls.createEl("button", {
 			text: "Export Table",
 			cls: "mod-cta",
+			attr: { type: "button" },
 		});
-		setIcon(exportTableButton.createSpan(), "download");
+		setIcon(exportTableButton.createSpan({ attr: { "aria-hidden": "true" } }), "download");
 		exportTableButton.setAttr("aria-label", "Export Library View as a Markdown table");
 		exportTableButton.addEventListener("click", () => {
 			this.plugin.runTask(this.plugin.exportLibraryTable(false));
 		});
+
+		const filterPopover = container.createDiv({
+			cls: "zotero-library-filter-popover",
+			attr: {
+				id: filterPopoverId,
+				role: "region",
+				"aria-label": "Library filters",
+			},
+		});
+
+		const supportsNativePopover =
+			typeof HTMLElement !== "undefined" &&
+			Object.prototype.hasOwnProperty.call(HTMLElement.prototype, "popover") &&
+			typeof filterPopover.showPopover === "function";
+
+		const positionFilterPopoverFallback = () => {
+			const ownerWin = filterPopover.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : null);
+			if (!ownerWin || typeof filterButton.getBoundingClientRect !== "function" || typeof filterPopover.getBoundingClientRect !== "function") {
+				return;
+			}
+			const triggerRect = filterButton.getBoundingClientRect();
+			const popoverRect = filterPopover.getBoundingClientRect();
+			const viewportWidth = ownerWin.innerWidth || 0;
+			const viewportHeight = ownerWin.innerHeight || 0;
+			if (viewportWidth <= 0 || viewportHeight <= 0) return;
+
+			const gap = 6;
+			const fitsBelow = triggerRect.bottom + gap + popoverRect.height <= viewportHeight - 8;
+			const top = fitsBelow
+				? triggerRect.bottom + gap
+				: Math.max(8, triggerRect.top - gap - popoverRect.height);
+			const left = Math.max(8, Math.min(triggerRect.right - popoverRect.width, viewportWidth - popoverRect.width - 8));
+			filterPopover.style.top = `${Math.round(top)}px`;
+			filterPopover.style.left = `${Math.round(left)}px`;
+		};
+
+		const filterHeader = filterPopover.createDiv({ cls: "zotero-library-filter-header" });
+		filterHeader.createSpan({ cls: "zotero-library-filter-title", text: "Filters" });
+		const filterHeaderActions = filterHeader.createDiv({ cls: "zotero-library-filter-header-actions" });
+		const resetFiltersButton = filterHeaderActions.createEl("button", {
+			cls: "zotero-library-filter-reset",
+			text: "Reset",
+			attr: { type: "button" },
+		});
+		const closeFilterButton = filterHeaderActions.createEl("button", {
+			cls: "zotero-library-filter-close",
+			attr: {
+				type: "button",
+				"aria-label": "Close filters",
+			},
+		});
+		setIcon(closeFilterButton.createSpan({ attr: { "aria-hidden": "true" } }), "x");
+
+		if (supportsNativePopover) {
+			filterPopover.setAttr("popover", "auto");
+			filterButton.setAttr("popovertarget", filterPopoverId);
+			closeFilterButton.setAttr("popovertarget", filterPopoverId);
+			closeFilterButton.setAttr("popovertargetaction", "hide");
+			const supportsAnchorPosition =
+				typeof CSS !== "undefined" &&
+				typeof CSS.supports === "function" &&
+				CSS.supports("position-area", "block-end");
+
+			const onToggle = (event: Event) => {
+				const newState = (event as Event & { newState?: string }).newState;
+				const isOpen = newState === "open";
+				filterButton.setAttr("aria-expanded", isOpen ? "true" : "false");
+				if (isOpen && !supportsAnchorPosition) {
+					positionFilterPopoverFallback();
+				}
+			};
+			filterPopover.addEventListener("toggle", onToggle);
+			this.activeFilterPopoverCleanup = () => {
+				filterPopover.removeEventListener("toggle", onToggle);
+			};
+		} else {
+			filterPopover.hidden = true;
+			const setFallbackOpen = (open: boolean) => {
+				filterPopover.hidden = !open;
+				filterButton.setAttr("aria-expanded", open ? "true" : "false");
+				if (open) {
+					positionFilterPopoverFallback();
+				}
+			};
+			filterButton.addEventListener("click", (event) => {
+				event.stopPropagation?.();
+				setFallbackOpen(filterPopover.hidden);
+			});
+			closeFilterButton.addEventListener("click", () => {
+				setFallbackOpen(false);
+			});
+			const ownerDoc = filterPopover.ownerDocument;
+			if (ownerDoc && typeof ownerDoc.addEventListener === "function") {
+				const onDocumentClick = (event: MouseEvent) => {
+					if (filterPopover.hidden) return;
+					const target = event.target as Node | null;
+					if (target && (filterPopover.contains(target) || filterButton.contains(target))) return;
+					setFallbackOpen(false);
+				};
+				const onDocumentKeyDown = (event: KeyboardEvent) => {
+					if (!filterPopover.hidden && event.key === "Escape") {
+						setFallbackOpen(false);
+						filterButton.focus?.();
+					}
+				};
+				ownerDoc.addEventListener("click", onDocumentClick);
+				ownerDoc.addEventListener("keydown", onDocumentKeyDown);
+				this.activeFilterPopoverCleanup = () => {
+					ownerDoc.removeEventListener("click", onDocumentClick);
+					ownerDoc.removeEventListener("keydown", onDocumentKeyDown);
+				};
+			}
+		}
+
+		const populateSelect = (
+			selectEl: HTMLSelectElement,
+			allLabel: string,
+			optionsList: LibraryFilterOption[],
+			currentValue: string,
+			noneOption?: { label: string; count: number },
+		) => {
+			selectEl.empty();
+			selectEl.createEl("option", { text: allLabel, attr: { value: "" } });
+			if (noneOption && (noneOption.count > 0 || currentValue === FILTER_NONE_VALUE)) {
+				selectEl.createEl("option", {
+					text: `${noneOption.label} (${noneOption.count})`,
+					attr: { value: FILTER_NONE_VALUE },
+				});
+			}
+			const seen = new Set<string>(["", FILTER_NONE_VALUE]);
+			optionsList.forEach(opt => {
+				seen.add(opt.value);
+				selectEl.createEl("option", {
+					text: `${opt.label} (${opt.count})`,
+					attr: { value: opt.value },
+				});
+			});
+			if (currentValue !== "" && !seen.has(currentValue)) {
+				selectEl.createEl("option", {
+					text: `${currentValue} (0)`,
+					attr: { value: currentValue },
+				});
+			}
+			selectEl.value = currentValue;
+		};
+
+		const filterGrid = filterPopover.createDiv({ cls: "zotero-library-filter-grid" });
+		const createSelectField = (labelText: string, fieldName: string) => {
+			const fieldEl = filterGrid.createDiv({ cls: "zotero-library-filter-field" });
+			const inputId = `${filterPopoverId}-${fieldName}`;
+			fieldEl.createEl("label", { text: labelText, attr: { for: inputId } });
+			const selectEl = fieldEl.createEl("select", { attr: { id: inputId, "data-filter-field": fieldName } });
+			return selectEl;
+		};
+
+		const collectionSelect = createSelectField("Collection", "collection");
+		populateSelect(
+			collectionSelect,
+			"All collections",
+			filterOptions.collections,
+			this.filterState.collection,
+			{ label: "Uncollected", count: filterOptions.uncollectedCount },
+		);
+
+		const tagSelect = createSelectField("Tag", "tag");
+		populateSelect(
+			tagSelect,
+			"All tags",
+			filterOptions.tags,
+			this.filterState.tag,
+			{ label: "Untagged", count: filterOptions.untaggedCount },
+		);
+
+		const typeSelect = createSelectField("Type", "itemType");
+		populateSelect(typeSelect, "All types", filterOptions.itemTypes, this.filterState.itemType);
+
+		const publicationSelect = createSelectField("Publication", "publication");
+		populateSelect(
+			publicationSelect,
+			"All publications",
+			filterOptions.publications,
+			this.filterState.publication,
+			{ label: "No publication", count: filterOptions.noPublicationCount },
+		);
+
+		const yearField = filterGrid.createDiv({ cls: "zotero-library-filter-field zotero-library-filter-field-year" });
+		yearField.createEl("label", { text: "Year", attr: { for: `${filterPopoverId}-yearFrom` } });
+		const yearRow = yearField.createDiv({ cls: "zotero-library-filter-year-row" });
+		const yearFromSelect = yearRow.createEl("select", {
+			attr: { id: `${filterPopoverId}-yearFrom`, "aria-label": "Year from", "data-filter-field": "yearFrom" },
+		});
+		yearRow.createSpan({ cls: "zotero-library-filter-year-sep", text: "–", attr: { "aria-hidden": "true" } });
+		const yearToSelect = yearRow.createEl("select", {
+			attr: { id: `${filterPopoverId}-yearTo`, "aria-label": "Year to", "data-filter-field": "yearTo" },
+		});
+		const populateYearSelect = (selectEl: HTMLSelectElement, placeholder: string, currentValue: string) => {
+			selectEl.empty();
+			selectEl.createEl("option", { text: placeholder, attr: { value: "" } });
+			const seen = new Set<string>([""]);
+			filterOptions.years.forEach(year => {
+				seen.add(year);
+				selectEl.createEl("option", { text: year, attr: { value: year } });
+			});
+			if (currentValue !== "" && !seen.has(currentValue)) {
+				selectEl.createEl("option", { text: currentValue, attr: { value: currentValue } });
+			}
+			selectEl.value = currentValue;
+		};
+		populateYearSelect(yearFromSelect, "From", this.filterState.yearFrom);
+		populateYearSelect(yearToSelect, "To", this.filterState.yearTo);
+
+		const addedSelect = createSelectField("Added", "addedRange");
+		[
+			["", "Anytime"],
+			["7d", "Last 7 days"],
+			["30d", "Last 30 days"],
+			["90d", "Last 90 days"],
+			["365d", "Last year"],
+		].forEach(([value, label]) => {
+			addedSelect.createEl("option", { text: label, attr: { value } });
+		});
+		addedSelect.value = this.filterState.addedRange;
+
+		const authorField = filterGrid.createDiv({ cls: "zotero-library-filter-field zotero-library-filter-field-wide" });
+		const authorInputId = `${filterPopoverId}-author`;
+		authorField.createEl("label", { text: "Author", attr: { for: authorInputId } });
+		const authorInput = authorField.createEl("input", {
+			type: "search",
+			placeholder: "Filter by author name…",
+			attr: { id: authorInputId, "data-filter-field": "author" },
+		});
+		authorInput.value = this.filterState.author;
+
+		const paramsSection = filterPopover.createDiv({ cls: "zotero-library-filter-params" });
+		const triStateControls: Array<{
+			key: "hasNote" | "hasPdf" | "hasZoteroNotes" | "hasDoi";
+			buttons: Array<{ value: TriStateFilter; el: HTMLButtonElement }>;
+		}> = [];
+
+		const triStateDefs: Array<{ key: "hasNote" | "hasPdf" | "hasZoteroNotes" | "hasDoi"; label: string }> = [
+			{ key: "hasNote", label: "Obsidian Note" },
+			{ key: "hasPdf", label: "PDF" },
+			{ key: "hasZoteroNotes", label: "Zotero Notes" },
+			{ key: "hasDoi", label: "DOI" },
+		];
+
+		triStateDefs.forEach(({ key, label }) => {
+			const rowEl = paramsSection.createDiv({ cls: "zotero-library-filter-param" });
+			rowEl.createSpan({ cls: "zotero-library-filter-param-label", text: label });
+			const groupEl = rowEl.createDiv({
+				cls: "zotero-library-filter-segmented",
+				attr: { role: "group", "aria-label": `${label} filter` },
+			});
+			const buttons: Array<{ value: TriStateFilter; el: HTMLButtonElement }> = [];
+			([
+				["any", "Any"],
+				["yes", "Has"],
+				["no", "None"],
+			] as Array<[TriStateFilter, string]>).forEach(([value, text]) => {
+				const btn = groupEl.createEl("button", {
+					text,
+					attr: {
+						type: "button",
+						"aria-pressed": this.filterState[key] === value ? "true" : "false",
+						"data-filter-param": key,
+						"data-filter-value": value,
+					},
+				});
+				buttons.push({ value, el: btn });
+			});
+			triStateControls.push({ key, buttons });
+		});
+
+		const activeFiltersBar = container.createDiv({
+			cls: "zotero-library-active-filters",
+			attr: { role: "region", "aria-label": "Active filters" },
+		});
+		activeFiltersBar.hidden = true;
 
 		const stats = container.createDiv({ cls: "zotero-library-stats" });
 		const years = entries.map(entry => Number(entry.year)).filter(year => Number.isFinite(year) && year > 0);
@@ -548,19 +882,138 @@ export class ZoteroLibraryView extends ItemView {
 			this.plugin.runTask(this.plugin.openLibraryPdf(entry));
 		};
 
-		const renderRows = (query: string) => {
+		const syncFilterUi = () => {
+			collectionSelect.value = this.filterState.collection;
+			tagSelect.value = this.filterState.tag;
+			typeSelect.value = this.filterState.itemType;
+			publicationSelect.value = this.filterState.publication;
+			yearFromSelect.value = this.filterState.yearFrom;
+			yearToSelect.value = this.filterState.yearTo;
+			addedSelect.value = this.filterState.addedRange;
+			if (authorInput.value !== this.filterState.author) {
+				authorInput.value = this.filterState.author;
+			}
+			triStateControls.forEach(({ key, buttons }) => {
+				buttons.forEach(({ value, el }) => {
+					el.setAttr("aria-pressed", this.filterState[key] === value ? "true" : "false");
+				});
+			});
+
+			const chips = getActiveLibraryFilterChips(this.filterState);
+			const activeCount = chips.length;
+			filterBadge.setText(String(activeCount));
+			filterBadge.hidden = activeCount === 0;
+			filterButton.setAttr("data-active", activeCount > 0 ? "true" : "false");
+			filterButton.setAttr(
+				"aria-label",
+				activeCount > 0 ? `Filter library (${activeCount} active)` : "Filter library",
+			);
+			resetFiltersButton.disabled = activeCount === 0;
+
+			activeFiltersBar.empty();
+			activeFiltersBar.hidden = activeCount === 0;
+			if (activeCount > 0) {
+				chips.forEach(chip => {
+					const chipButton = activeFiltersBar.createEl("button", {
+						cls: "zotero-library-filter-chip",
+						attr: {
+							type: "button",
+							"aria-label": chip.ariaLabel,
+						},
+					});
+					chipButton.createSpan({ cls: "zotero-library-filter-chip-label", text: `${chip.label}:` });
+					chipButton.createSpan({ cls: "zotero-library-filter-chip-value", text: chip.value });
+					chipButton.createSpan({ cls: "zotero-library-filter-chip-remove", text: "×", attr: { "aria-hidden": "true" } });
+					chipButton.addEventListener("click", () => {
+						this.filterState = clearLibraryFilterChip(this.filterState, chip.key);
+						applyFilterChange();
+					});
+				});
+
+				const clearAllButton = activeFiltersBar.createEl("button", {
+					cls: "zotero-library-filter-clear",
+					text: "Clear filters",
+					attr: { type: "button" },
+				});
+				clearAllButton.addEventListener("click", () => {
+					this.filterState = createDefaultLibraryFilterState();
+					applyFilterChange();
+				});
+			}
+		};
+
+		const applyFilterChange = () => {
+			syncFilterUi();
+			renderRows(searchInput.value);
+		};
+
+		collectionSelect.addEventListener("change", () => {
+			this.filterState.collection = collectionSelect.value;
+			applyFilterChange();
+		});
+		tagSelect.addEventListener("change", () => {
+			this.filterState.tag = tagSelect.value;
+			applyFilterChange();
+		});
+		typeSelect.addEventListener("change", () => {
+			this.filterState.itemType = typeSelect.value;
+			applyFilterChange();
+		});
+		publicationSelect.addEventListener("change", () => {
+			this.filterState.publication = publicationSelect.value;
+			applyFilterChange();
+		});
+		yearFromSelect.addEventListener("change", () => {
+			this.filterState.yearFrom = yearFromSelect.value;
+			applyFilterChange();
+		});
+		yearToSelect.addEventListener("change", () => {
+			this.filterState.yearTo = yearToSelect.value;
+			applyFilterChange();
+		});
+		addedSelect.addEventListener("change", () => {
+			this.filterState.addedRange = addedSelect.value as AddedRangeFilter;
+			applyFilterChange();
+		});
+		authorInput.addEventListener("input", () => {
+			this.filterState.author = authorInput.value;
+			applyFilterChange();
+		});
+		triStateControls.forEach(({ key, buttons }) => {
+			buttons.forEach(({ value, el }) => {
+				el.addEventListener("click", () => {
+					if (this.filterState[key] === value) return;
+					this.filterState[key] = value;
+					applyFilterChange();
+				});
+			});
+		});
+		resetFiltersButton.addEventListener("click", () => {
+			this.filterState = createDefaultLibraryFilterState();
+			applyFilterChange();
+		});
+
+		const renderRows = (query: string, ignoreFilters = false) => {
 			tbody.empty();
 			const normalizedQuery = query.trim().toLowerCase();
-			const filteredEntries = normalizedQuery === "" ?
-				entries.slice() :
-				entries.filter(entry => entry.searchText.includes(normalizedQuery));
+			const activeFilterCount = ignoreFilters ? 0 : getActiveLibraryFilterChips(this.filterState).length;
+			const filteredEntries = ignoreFilters
+				? entries.slice()
+				: filterLibraryEntries(entries, query, this.filterState);
 
 			const count = filteredEntries.length;
-			resultCount.setText(normalizedQuery ? `${count} of ${entries.length}` : `${count} ${count === 1 ? "result" : "results"}`);
+			const isFiltered = normalizedQuery !== "" || activeFilterCount > 0;
+			resultCount.setText(isFiltered ? `${count} of ${entries.length}` : `${count} ${count === 1 ? "result" : "results"}`);
 			empty.hidden = count > 0;
 			tableWrap.hidden = count === 0;
 			if (!count) {
-				empty.setText(entries.length ? "No matching references. Try another search." : "No references in this library.");
+				empty.setText(
+					entries.length
+						? (activeFilterCount > 0
+							? "No matching references. Try adjusting your search or filters."
+							: "No matching references. Try another search.")
+						: "No references in this library.",
+				);
 				return;
 			}
 
@@ -575,9 +1028,14 @@ export class ZoteroLibraryView extends ItemView {
 
 					if (field === "Obsidian Notes") {
 						const citeCell = row.insertCell();
-						const noteLink = citeCell.createEl("a", { text: noteTitle, href: "#" });
+						const noteLink = citeCell.createEl("a", {
+							text: noteTitle,
+							href: "#",
+							attr: { draggable: "false" },
+						});
 						noteLink.addEventListener("click", (event) => {
 							event.preventDefault();
+							if (hasSelectedTextIn(noteLink)) return;
 							this.plugin.runTask(this.plugin.openOrCreateLibraryEntryNote(entry));
 						});
 						return;
@@ -590,9 +1048,14 @@ export class ZoteroLibraryView extends ItemView {
 						const titleCell = row.insertCell();
 						titleCell.addClass("zotero-library-title");
 						if (entry.pdfLink || entry.pdfPath) {
-							const titleLink = titleCell.createEl("a", { text: entry.title, href: "#" });
+							const titleLink = titleCell.createEl("a", {
+								text: entry.title,
+								href: "#",
+								attr: { draggable: "false" },
+							});
 							titleLink.addEventListener("click", (event) => {
 								event.preventDefault();
+								if (hasSelectedTextIn(titleLink)) return;
 								openEntryPdf(entry);
 							});
 						} else {
@@ -660,9 +1123,12 @@ export class ZoteroLibraryView extends ItemView {
 		};
 
 		updateSortIndicators();
-		renderRows("");
+		syncFilterUi();
+		renderRows("", true);
 		measureNaturalWidthsFromDom();
-		if (this.searchQuery) renderRows(this.searchQuery);
+		if (this.searchQuery || getActiveLibraryFilterChips(this.filterState).length > 0) {
+			renderRows(this.searchQuery);
+		}
 		applySavedColumnWidths();
 
 		let lastContainerWidth = tableWrap.clientWidth;
@@ -1488,7 +1954,8 @@ export default class ZoteroLibraryPlugin extends Plugin {
 			const year = normalizeYearForLibrary(selectedEntry.date);
 			const publication = selectedEntry.publicationTitle || "";
 			const title = selectedEntry.title || "";
-			const collections = getCollectionsForLibraryEntry(selectedEntry, data, divider);
+			const collectionsArray = getCollectionNameListForLibraryEntry(selectedEntry, data, divider, false);
+			const collections = collectionsArray.join(divider);
 			const parentCollections = getParentCollectionsForLibraryEntry(selectedEntry, data, divider);
 
 			const customFieldValues: Record<string, string> = {};
@@ -1522,6 +1989,7 @@ export default class ZoteroLibraryPlugin extends Plugin {
 				tags: tagsArray.join(divider),
 				tagsArray,
 				collections,
+				collectionsArray,
 				parentCollections,
 				dateAdded: selectedEntry.dateAdded || "",
 				dateAddedShort: selectedEntry.dateAdded ? String(selectedEntry.dateAdded).slice(0, 10) : "",
@@ -4175,20 +4643,23 @@ function getTagsForLibraryEntry(entry: Reference): string[] {
 	return entry.tags.map(t => t.tag).filter(t => !!t);
 }
 
-function getCollectionsForLibraryEntry(entry: Reference, data: BibData, divider: string): string {
-	return getCollectionNamesForLibraryEntry(entry, data, divider, false);
-}
-
 function getParentCollectionsForLibraryEntry(entry: Reference, data: BibData, divider: string): string {
-	return getCollectionNamesForLibraryEntry(entry, data, divider, true);
+	return getCollectionNameListForLibraryEntry(entry, data, divider, true).join(divider);
 }
 
-function getCollectionNamesForLibraryEntry(entry: Reference, data: BibData, divider: string, parentsOnly: boolean): string {
+function getCollectionNameListForLibraryEntry(entry: Reference, data: BibData, divider: string, parentsOnly: boolean): string[] {
 	const selectedID = entry.itemID == null ? "" : String(entry.itemID);
 	const selectedKey = entry.itemKey == null ? "" : String(entry.itemKey);
 	const exportedCollections = data?.collections;
-	const directCollections = formatLibraryFieldValue(entry.collections, divider);
-	if ((selectedID === "" && selectedKey === "") || exportedCollections == null) return parentsOnly ? "" : directCollections;
+	const directCollections = Array.isArray(entry.collections)
+		? entry.collections.map(item => formatLibraryFieldValue(item, divider)).filter(Boolean)
+		: formatLibraryFieldValue(entry.collections, divider)
+			.split(divider.trim() || ";")
+			.map(item => item.trim())
+			.filter(Boolean);
+	if ((selectedID === "" && selectedKey === "") || exportedCollections == null) {
+		return parentsOnly ? [] : directCollections;
+	}
 
 	const collections = Object.values(exportedCollections);
 	const collectionsByKey = new Map<string, Collection>();
@@ -4230,7 +4701,7 @@ function getCollectionNamesForLibraryEntry(entry: Reference, data: BibData, divi
 		.filter((name: unknown): name is string => typeof name === "string" && name.trim() !== "")
 		.sort((first, second) => first.localeCompare(second));
 
-	return collectionNames.length > 0 ? collectionNames.join(divider) : parentsOnly ? "" : directCollections;
+	return collectionNames.length > 0 ? collectionNames : parentsOnly ? [] : directCollections;
 }
 
 function formatPrimaryCreatorListForLibrary(creators: Creator[], divider: string, nameFormat: string): string {
