@@ -1,4 +1,4 @@
-- Add a multi-dimensional Filter popover next to the Library view search bar supporting Collection, Tag, Type, Publication, Year range, Date Added, Author (including co-authors), and status parameters (Obsidian Note, PDF, Zotero Notes, DOI), with removable active filter chips.
-- Enable text selection and copying across the Library view while preventing accidental PDF or note opens when drag-selecting inside table links.
-- Polish Library view toolbar button styling, accessibility attributes, and responsive layout.
-- Update transitive dev dependencies to resolve `npm audit` findings and expand Library view filter regression tests.
+- Add Zotero PDF-to-Vault copy & sync workflow with pre-copy Vault existence detection (target path, filename match, and size-indexed SHA-256 duplicate detection) and two-sided SHA-256 consistency comparison (`Consistent`, `In Vault (Other Path)`, `Linked in Vault`, `Inconsistent`, `Unresolved`) with per-item and bulk conflict resolution (`Skip`, `Overwrite`, `Keep Both`).
+- Support Zotero linked PDF attachments across all data sources: absolute paths, `file://` URIs, relative `attachments:` paths (via configurable base directory, automatic `prefs.js` detection, or Zotero Local API `/file` fallback), symlink/in-vault detection, and linked HTTP(S) PDF URLs with `%PDF-` header validation.
+- Reorganize plugin Settings into 6 top-level categories and 9 native Obsidian 1.13+ navigable sub-pages with live value summaries, 2-column annotation toggle grids, highlight color swatches, refined MCP tool chips, and a dedicated `PDF Attachments` section.
+- Add a built-in `Properties (YAML Frontmatter)` note template and make the template editor always visible so users can select any preset and customize it directly.
